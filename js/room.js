@@ -19,8 +19,11 @@ export function cleanAvatar(a) {
   return '';
 }
 export class Room {
-  constructor({ hostCid, send, broadcast, timers = globalThis, now = () => Date.now(), seed }) {
+  // hostLocal: la stanza gira sul dispositivo di chi la crea (modalità prova),
+  // quindi chi la crea è sempre collegato. Sul server è un giocatore come gli altri.
+  constructor({ hostCid, send, broadcast, timers = globalThis, now = () => Date.now(), seed, hostLocal = true }) {
     this.hostCid = hostCid;
+    this.hostLocal = hostLocal;
     this.send = send;
     this.broadcastRaw = broadcast;
     this.t = timers;
@@ -330,7 +333,7 @@ export class Room {
   tick() {
     const t = this.now();
     for (const m of this.members.values()) {
-      if (m.cid === this.hostCid) continue;
+      if (this.hostLocal && m.cid === this.hostCid) continue;
       if (m.connected && t - (m.lastSeen || 0) > 7000) this.setConnected(m.cid, false);
     }
     this.broadcastRaw({ t: 'ping' });

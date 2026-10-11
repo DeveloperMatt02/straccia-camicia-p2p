@@ -1,6 +1,6 @@
 // Interfaccia di Straccia Camicia: schermate, tavolo, animazioni e comandi.
 import { installSprite, cardHTML, backHTML, backSVG, preloadDeck, STYLES } from './cards.js';
-import { createHost, joinRoom, createPractice, normalizeCode, loadIceServers } from './net.js';
+import { createHost, joinRoom, createPractice, normalizeCode } from './net.js';
 import { sfx, unlock, setSound, setVibrate } from './audio.js';
 import { payValue } from './engine.js';
 import { t, nCards, cardLabel, setLang, getLang, detectLang, applyStatic, LANGS } from './i18n.js';
@@ -104,25 +104,11 @@ function setBusy(on, label) {
   $('#home-error').style.color = on ? 'var(--muted)' : '';
 }
 
-// PeerJS fa parte del progetto (niente CDN esterni): si scarica solo quando
-// serve, cioè quando si crea una stanza o si entra in una. I test possono
-// sostituirlo impostando window.Peer prima.
-async function loadPeer() {
-  if (window.Peer) return;
-  try {
-    const m = await import('peerjs');
-    window.Peer = m.Peer || m.default?.Peer || m.default;
-  } catch { const e = new Error('nolib'); e.code = 'nolib'; throw e; }
-  if (!window.Peer) { const e = new Error('nolib'); e.code = 'nolib'; throw e; }
-}
-
 async function doCreate() {
   const name = readName(); if (!name) return;
   unlock();
   setBusy(true, t('home.opening'));
   try {
-    await loadPeer();
-    await loadIceServers();
     session = await createHost({ name, avatar: prefs.avatar, onMessage, onStatus });
     myCid = session.cid;
     window.__scSession = session; // utile per i test automatici
@@ -138,10 +124,9 @@ async function doJoin(code) {
   unlock();
   setBusy(true, t('home.joining', { code }));
   try {
-    await loadPeer();
-    await loadIceServers();
     session = await joinRoom({ code, name, avatar: prefs.avatar, onMessage, onStatus });
     myCid = session.cid;
+    window.__scSession = session; // utile per i test automatici
     try { sessionStorage.setItem('sc-joined', code); } catch {}
     history.replaceState(null, '', '?stanza=' + code);
     setBusy(false);
@@ -191,7 +176,7 @@ function onMessage(m) {
 }
 
 function onStatus(kind, text) {
-  if (kind === 'reconnecting') banner(t(session?.isHost ? 'net.reconnectHost' : 'net.reconnect'));
+  if (kind === 'reconnecting') banner(t('net.reconnect'));
   else if (kind === 'online') banner('');
   else if (kind === 'closed') leave(t('net.closed'));
   else if (kind === 'lost') leave(t('net.lost'));

@@ -9,24 +9,26 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node tests/engine.test.mjs && node tests/room.test.mjs && node tests/net.test.mjs",
+    "deploy": "vite build && wrangler deploy",
+    "test": "node tests/engine.test.mjs && node tests/room.test.mjs && node tests/hub.test.mjs && node tests/net.test.mjs",
     "test:e2e": "python3 tests/e2e_multi.py"
   },
   "keywords": [
     "card-game",
     "straccia-camicia",
     "beggar-my-neighbour",
-    "peer-to-peer",
-    "webrtc",
-    "peerjs"
+    "multiplayer",
+    "websocket",
+    "cloudflare"
   ],
   "devDependencies": {
-    "vite": "^8.3.4"
+    "vite": "^8.3.4",
+    "wrangler": "^4.149.0",
+    "ws": "^8.22.0"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.0",
-    "@fontsource-variable/bodoni-moda": "^5.3.0",
-    "peerjs": "^1.5.5"
+    "@fontsource-variable/bodoni-moda": "^5.3.0"
   },
   "engines": {
     "node": ">=20.19"

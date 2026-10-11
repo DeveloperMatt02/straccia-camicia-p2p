@@ -1,0 +1,20 @@
+# Configurazione Cloudflare (piano gratuito).
+# Pubblicazione: npm run deploy  (compila il sito e lo carica con le stanze)
+name = "straccia-camicia"
+main = "server/worker.js"
+compatibility_date = "2026-09-01"
+
+# Il sito compilato da Vite.
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+
+# Le stanze: un Durable Object per ogni codice.
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "RoomDO"
+
+# Il piano gratuito richiede i Durable Objects con archivio SQLite.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomDO"]

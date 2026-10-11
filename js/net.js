@@ -1,8 +1,10 @@
-// Collegamento tra i dispositivi. Chi crea la stanza la ospita (Room) e fa da
-// tavolo; gli altri si collegano a lui con PeerJS (WebRTC, gratuito, senza server
-// da pagare). Espone a tutti la stessa interfaccia: session.send(msg) e on(msg).
+// Collegamento alla stanza. Le stanze vivono sul server (Cloudflare, oppure
+// Vite in sviluppo): ogni telefono apre un WebSocket verso /ws/CODICE e la
+// stanza sul server fa da arbitro. Se la linea cade, ci si ricollega da soli
+// e si riprende lo stesso posto. Espone a tutti la stessa interfaccia:
+// session.send(msg) e onMessage(msg).
 import { Room } from './room.js';
-import { ICE_SERVERS, TURN_CREDENTIALS_URL, ROOM_PREFIX } from './config.js';
+import { SERVER_URL } from './config.js';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 export function randomCode(n = 4) {
@@ -25,270 +27,128 @@ export function myCid() {
   } catch { return randomId(); }
 }
 
-// Server STUN fissi + server TURN chiesti al servizio configurato (se c'è).
-// Se il servizio non risponde in pochi secondi si gioca lo stesso, solo con STUN.
-let iceServers = ICE_SERVERS;
-let iceReady = null;
-export function loadIceServers(url = TURN_CREDENTIALS_URL, fetchImpl = globalThis.fetch) {
-  if (!url) return Promise.resolve(ICE_SERVERS);
-  if (iceReady) return iceReady;
-  iceReady = (async () => {
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 5000);
-      const r = await fetchImpl(url, { signal: ctrl.signal });
-      clearTimeout(timer);
-      const extra = r.ok ? await r.json() : null;
-      if (Array.isArray(extra) && extra.length) iceServers = [...ICE_SERVERS, ...extra];
-    } catch {
-      iceReady = null; // riprovo alla prossima stanza
-    }
-    return iceServers;
-  })();
-  return iceReady;
-}
-export const hasTurn = () => iceServers.some(s => String(s.urls).includes('turn'));
-
-function peerOptions() {
-  return { debug: 1, config: { iceServers } };
-}
 
 // Errori come codici: l'interfaccia li traduce nella lingua di chi gioca.
-const KNOWN = ['nolib', 'peer-unavailable', 'network', 'server-error', 'socket-error', 'socket-closed', 'browser-incompatible', 'webrtc'];
+const KNOWN = ['peer-unavailable', 'network', 'full'];
 export function errorCode(type) { return KNOWN.includes(type) ? type : 'generic'; }
 function netError(type) { const e = new Error(errorCode(type)); e.code = errorCode(type); return e; }
-// Errori del server di presentazione: a partita avviata non toccano chi è già al tavolo.
-const SIGNALING_ERRORS = ['network', 'server-error', 'socket-error', 'socket-closed', 'unavailable-id', 'disconnected'];
-export const RECONNECT_NOTICE_DELAY = 5000; // ms prima di avvisare che il server non risponde
+
+/** Indirizzo WebSocket della stanza: lo stesso sito che serve il gioco, salvo SERVER_URL. */
+export function roomUrl(code, params, loc = globalThis.location) {
+  const base = SERVER_URL || `${loc.protocol === 'https:' ? 'wss:' : 'ws:'}//${loc.host}`;
+  return `${base.replace(/\/$/, '')}/ws/${code}?${new URLSearchParams(params)}`;
+}
+
+const SILENCE_MS = 7000;   // il server manda un ping ogni 2 s: oltre 7 s di silenzio la linea è caduta
+const MAX_TRIES = 40;      // circa 2 minuti di tentativi, poi ci si arrende
+export const retryDelay = (n) => Math.min(5000, 300 * 2 ** n);
 
 /**
- * Tiene collegato un Peer al server di presentazione di PeerJS.
- * Quando la linea cade riprova con attese crescenti (1,5 s → 15 s) e avvisa
- * con onDown() solo se il problema dura più di RECONNECT_NOTICE_DELAY;
- * onUp() arriva quando il collegamento torna.
+ * Apre o raggiunge una stanza. Restituisce la sessione quando la stanza ci ha
+ * accolto (messaggio 'welcome'). create = true per aprirne una nuova.
  */
-export function keepSignaling(peer, { onDown, onUp, timers = globalThis, isClosed = () => false }) {
-  let tries = 0, retryTimer = null, noticeTimer = null, noticed = false;
-  const clear = () => { timers.clearTimeout(retryTimer); timers.clearTimeout(noticeTimer); retryTimer = noticeTimer = null; };
-  const attempt = () => {
-    retryTimer = null;
-    if (isClosed() || peer.destroyed || !peer.disconnected) return;
-    try { peer.reconnect(); } catch {}
-  };
-  const schedule = (delay) => {
-    timers.clearTimeout(retryTimer);
-    retryTimer = timers.setTimeout(attempt, delay);
-  };
-  return {
-    down() {
-      if (isClosed()) return;
-      if (!noticeTimer && !noticed) noticeTimer = timers.setTimeout(() => {
-        noticeTimer = null;
-        if (!isClosed() && peer.disconnected) { noticed = true; onDown?.(); }
-      }, RECONNECT_NOTICE_DELAY);
-      schedule(Math.min(15000, 1500 * 2 ** Math.min(tries++, 4)));
-    },
-    up() {
-      const was = noticed;
-      clear(); tries = 0; noticed = false;
-      if (was) onUp?.();
-    },
-    // Tornati sulla pagina (telefono sbloccato): riprovo subito.
-    now() { if (!isClosed() && peer.disconnected && !peer.destroyed) schedule(0); },
-    stop: clear,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Host: crea la stanza e la tiene viva.
-// ---------------------------------------------------------------------------
-export function createHost({ name, avatar = '', onMessage, onStatus, code = randomCode(), attempts = 0 }) {
+export function connectRoom({ code, name, avatar = '', create = false, onMessage, onStatus,
+  WS = globalThis.WebSocket, timers = globalThis, doc = globalThis.document, loc = globalThis.location, now = () => Date.now() }) {
   return new Promise((resolve, reject) => {
-    if (!window.Peer) return reject(netError('nolib'));
+    if (!WS) return reject(netError('network'));
     const cid = myCid();
-    const conns = new Map(); // cid → DataConnection
-    const deliverLocal = m => queueMicrotask(() => onMessage(m));
-    let closed = false;
-
-    const room = new Room({
-      hostCid: cid,
-      send: (to, m) => {
-        if (to === cid) deliverLocal(m);
-        else { const c = conns.get(to); if (c?.open) try { c.send(m); } catch {} }
-      },
-      broadcast: m => {
-        deliverLocal(m);
-        for (const c of conns.values()) if (c.open) try { c.send(m); } catch {}
-      },
-    });
-
-    const peer = new window.Peer(ROOM_PREFIX + code, peerOptions());
-    let opened = false;
-    // Il server di PeerJS serve solo a far entrare nuovi giocatori: se cade,
-    // la partita continua e io mi ricollego in silenzio.
-    const signaling = keepSignaling(peer, {
-      onDown: () => onStatus?.('reconnecting'),
-      onUp: () => onStatus?.('online'),
-      isClosed: () => closed,
-    });
-    const onVisible = () => { if (document.visibilityState === 'visible') signaling.now(); };
-
-    peer.on('open', () => {
-      // Dopo un ricollegamento PeerJS rimanda 'open': la stanza c'è già.
-      if (opened) { signaling.up(); return; }
-      opened = true;
-      document.addEventListener('visibilitychange', onVisible);
-      room.handle(cid, { t: 'hello', name, avatar });
-      const tick = setInterval(() => { if (!closed) room.tick(); }, 2000);
-      const session = {
-        code, cid, isHost: true, room,
-        send: m => room.handle(cid, m),
-        close() {
-          if (closed) return;
-          closed = true; clearInterval(tick); signaling.stop();
-          document.removeEventListener('visibilitychange', onVisible);
-          for (const c of conns.values()) try { c.send({ t: 'closed' }); } catch {}
-          setTimeout(() => peer.destroy(), 150);
-        },
-      };
-      resolve(session);
-    });
-
-    peer.on('connection', conn => {
-      let ccid = null;
-      conn.on('data', m => {
-        if (!m || typeof m !== 'object') return;
-        if (m.t === 'hello') {
-          ccid = String(m.cid || conn.peer).slice(0, 40);
-          const old = conns.get(ccid);
-          if (old && old !== conn) try { old.close(); } catch {}
-          conns.set(ccid, conn);
-        }
-        if (ccid) room.handle(ccid, m);
-      });
-      const gone = () => {
-        if (ccid && conns.get(ccid) === conn) { conns.delete(ccid); room.setConnected(ccid, false); }
-      };
-      conn.on('close', gone);
-      conn.on('error', gone);
-    });
-
-    // Se perdo il server di presentazione, le partite in corso continuano;
-    // mi ricollego per far entrare altri giocatori.
-    peer.on('disconnected', () => { if (opened) signaling.down(); });
-
-    peer.on('error', err => {
-      if (!opened && err.type === 'unavailable-id' && attempts < 5) {
-        peer.destroy();
-        createHost({ name, avatar, onMessage, onStatus, attempts: attempts + 1 }).then(resolve, reject);
-        return;
-      }
-      if (!opened) { peer.destroy(); reject(netError(err.type)); return; }
-      // Problemi del server di presentazione: ci pensa il ricollegamento automatico.
-      if (err.type === 'peer-unavailable' || SIGNALING_ERRORS.includes(err.type)) return;
-      onStatus?.('error', errorCode(err.type));
-    });
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Ospite: si collega alla stanza e si ricollega da solo se cade la linea.
-// ---------------------------------------------------------------------------
-export function joinRoom({ code, name, avatar = '', onMessage, onStatus }) {
-  return new Promise((resolve, reject) => {
-    if (!window.Peer) return reject(netError('nolib'));
-    const cid = myCid();
-    const peer = new window.Peer(peerOptions());
-    let conn = null, settled = false, closed = false;
-    let lastHeard = Date.now(), retrying = false, retryTimer = null, tries = 0;
+    let ws = null, settled = false, closed = false, retrying = false, tries = 0;
+    let retryTimer = null, lastHeard = now();
 
     const session = {
-      code, cid, isHost: false,
+      code, cid, isHost: create,
       avatar, // aggiornato da chi gioca: va rimandato a ogni ricollegamento
-      send: m => { if (conn?.open) try { conn.send(m); } catch {} },
+      send: (m) => { if (ws && ws.readyState === 1) try { ws.send(JSON.stringify(m)); } catch {} },
       close() {
         if (closed) return;
-        closed = true;
-        clearInterval(watch); clearTimeout(retryTimer); signaling.stop();
-        try { conn?.send({ t: 'leave' }); } catch {}
-        setTimeout(() => peer.destroy(), 150);
+        session.send({ t: 'leave' });
+        finish();
+        const s = ws; ws = null;
+        timers.setTimeout(() => { try { s?.close(); } catch {} }, 150);
       },
+      // per i test: simula la caduta della linea
+      _drop() { const s = ws; if (s) { try { s.close(); } catch {} lost(s); } },
     };
 
-    function connect() {
-      // Senza server di presentazione PeerJS non può aprire collegamenti (e
-      // restituirebbe undefined): aspetto che torni, poi 'open' richiama connect.
-      if (peer.disconnected || peer.destroyed) return;
-      const c = peer.connect(ROOM_PREFIX + code, { reliable: true, serialization: 'json', metadata: { cid } });
-      if (!c) return;
-      conn = c;
-      const openTimeout = setTimeout(() => {
-        if (!c.open && !settled) fail('webrtc');
-      }, 15000);
-      c.on('open', () => {
-        clearTimeout(openTimeout);
-        tries = 0; retrying = false; lastHeard = Date.now();
-        c.send({ t: 'hello', name, avatar: session.avatar, cid });
-        onStatus?.('online');
-        if (!settled) { settled = true; resolve(session); }
-      });
-      c.on('data', m => {
-        lastHeard = Date.now();
-        if (!m || typeof m !== 'object') return;
-        if (m.t === 'ping') { c.send({ t: 'pong' }); return; }
-        if (m.t === 'closed') { closed = true; onStatus?.('closed'); return; }
-        onMessage(m);
-      });
-      c.on('close', () => { if (conn === c) lost(); });
-      c.on('error', () => { if (conn === c) lost(); });
+    function finish() {
+      closed = true;
+      timers.clearInterval(watch); timers.clearTimeout(retryTimer);
+      doc?.removeEventListener?.('visibilitychange', onVisible);
     }
 
-    function fail(type) {
-      if (settled) return;
-      settled = true; closed = true;
-      clearInterval(watch);
-      peer.destroy();
-      reject(netError(type));
-    }
-
-    function lost() {
-      if (closed || !settled || retrying) return;
-      retrying = true;
-      onStatus?.('reconnecting');
-      const retry = () => {
-        if (closed) return;
-        if (++tries > 30) { onStatus?.('lost'); closed = true; return; }
-        // Il prossimo tentativo è già in programma: se qualcosa qui va storto
-        // i tentativi non si fermano.
-        retryTimer = setTimeout(() => { if (retrying && !closed) retry(); }, 3000);
-        try { conn?.close(); } catch {}
-        if (peer.disconnected && !peer.destroyed) signaling.now();
-        else try { connect(); } catch {}
+    function open() {
+      // La stanza si crea solo al primo collegamento; i ricollegamenti la raggiungono.
+      const s = new WS(roomUrl(code, { cid, create: create && !settled ? 1 : 0 }, loc));
+      ws = s;
+      const openTimer = timers.setTimeout(() => { if (ws === s && s.readyState !== 1) { try { s.close(); } catch {} lost(s); } }, 10000);
+      s.onopen = () => {
+        timers.clearTimeout(openTimer);
+        lastHeard = now();
+        s.send(JSON.stringify({ t: 'hello', name, avatar: session.avatar, cid }));
       };
-      retry();
+      s.onmessage = (e) => {
+        if (ws !== s) return;
+        lastHeard = now();
+        let m; try { m = JSON.parse(e.data); } catch { return; }
+        if (!m || typeof m !== 'object') return;
+        if (m.t === 'ping') { session.send({ t: 'pong' }); return; }
+        if (m.t === 'closed') { finish(); onStatus?.('closed'); return; }
+        if (m.t === 'error' && ['taken', 'notfound', 'full', 'generic'].includes(m.code) && !settled) {
+          finish(); ws = null; try { s.close(); } catch {}
+          const err = netError(m.code === 'notfound' ? 'peer-unavailable' : m.code);
+          if (m.code === 'taken') err.code = 'taken';
+          settled = true; reject(err); return;
+        }
+        if (m.t === 'error' && m.code === 'notfound') { finish(); onStatus?.('lost'); return; } // la stanza non c'è più
+        if (m.t === 'welcome') {
+          tries = 0;
+          if (!settled) { settled = true; resolve(session); }
+          if (retrying) { retrying = false; onStatus?.('online'); }
+        }
+        onMessage(m);
+      };
+      s.onclose = () => { timers.clearTimeout(openTimer); lost(s); };
+      s.onerror = () => {};
     }
 
-    // Se l'host tace troppo a lungo (telefono bloccato, rete caduta) riprovo.
-    const watch = setInterval(() => {
-      if (settled && !closed && !retrying && Date.now() - lastHeard > 7000) lost();
+    function lost(s) {
+      if (ws !== s || closed) return;
+      ws = null;
+      if (!settled) { finish(); settled = true; reject(netError('network')); return; }
+      if (!retrying) { retrying = true; onStatus?.('reconnecting'); }
+      if (++tries > MAX_TRIES) { finish(); onStatus?.('lost'); return; }
+      timers.clearTimeout(retryTimer);
+      retryTimer = timers.setTimeout(() => { if (!closed && !ws) open(); }, retryDelay(tries - 1));
+    }
+
+    // Tornati sulla pagina (telefono sbloccato, app riaperta): riprovo subito.
+    function onVisible() {
+      if (doc.visibilityState !== 'visible' || closed || ws) return;
+      if (retrying) { timers.clearTimeout(retryTimer); open(); }
+    }
+    doc?.addEventListener?.('visibilitychange', onVisible);
+
+    // Il server tace troppo a lungo (rete caduta senza avviso): chiudo e riprovo.
+    const watch = timers.setInterval(() => {
+      if (settled && !closed && ws && ws.readyState === 1 && now() - lastHeard > SILENCE_MS) {
+        const s = ws; try { s.close(); } catch {} lost(s);
+      }
     }, 1500);
 
-    // Il server di presentazione serve all'ospite solo per ricollegarsi: riprovo in silenzio.
-    const signaling = keepSignaling(peer, { isClosed: () => closed });
-    let firstOpen = true;
-    peer.on('open', () => {
-      signaling.up();
-      // PeerJS rimanda 'open' a ogni ricollegamento: apro un nuovo collegamento
-      // con l'host solo all'inizio o se quello vecchio è caduto.
-      if (firstOpen) { firstOpen = false; connect(); }
-      else if (retrying && !conn?.open) try { connect(); } catch {}
-    });
-    peer.on('disconnected', () => { if (settled) signaling.down(); });
-    peer.on('error', err => {
-      if (!settled) fail(err.type);
-      else if (err.type === 'peer-unavailable' && retrying) { /* l'host non c'è ancora: riprovo */ }
-    });
+    open();
   });
+}
+
+/** Apre una stanza nuova; se il codice è già in uso ne prova un altro. */
+export async function createHost(opts) {
+  for (let i = 0; ; i++) {
+    try { return await connectRoom({ ...opts, code: opts.code || randomCode(), create: true }); }
+    catch (e) { if (e.code !== 'taken' || i >= 5) throw e; opts = { ...opts, code: null }; }
+  }
+}
+
+export function joinRoom(opts) {
+  return connectRoom({ ...opts, create: false });
 }
 
 // ---------------------------------------------------------------------------

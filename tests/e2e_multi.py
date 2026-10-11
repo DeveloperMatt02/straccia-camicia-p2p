@@ -1,20 +1,27 @@
-# Prova end-to-end con 3 "dispositivi" (pagine) collegati dal finto PeerJS.
-# Uso: compila e avvia l'anteprima (npm run build && npx vite preview --port 8765),
+# Prova end-to-end con 3 "dispositivi" (pagine) collegati alle stanze del server
+# locale di Vite (lo stesso codice che gira su Cloudflare).
+# Uso: npm run build && STRACCIA_TEST=1 npx vite preview --port 8765
 #      poi: python3 tests/e2e_multi.py [cartella-screenshot]
 import sys, re
 from playwright.sync_api import sync_playwright
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'tests/output'
 import os; os.makedirs(OUT, exist_ok=True)
-URL = 'http://localhost:8765/index.html'
-MOCK = open('tests/mock-peer.js').read()
+URL = 'http://localhost:8765/'
+import json, urllib.request
+BASE = 'http://localhost:8765'
+
+def room_info(code):
+    return json.load(urllib.request.urlopen(f'{BASE}/__test/room/{code}'))
+
+def push_pile(code, cards):
+    req = urllib.request.Request(f'{BASE}/__test/room/{code}/pile', data=json.dumps(cards).encode(), method='POST')
+    urllib.request.urlopen(req).read()
 errors = []
 
 def page(ctx, label, w=390, h=844):
     pg = ctx.new_page()
     pg.set_viewport_size({'width': w, 'height': h})
-    # Il finto PeerJS si installa prima del gioco: il gioco usa window.Peer se c'è già.
-    pg.add_init_script(MOCK)
     pg.on('pageerror', lambda e: errors.append(f'{label}: {e}'))
     pg.on('console', lambda m: errors.append(f'{label}: {m.text}') if m.type == 'error' and 'Failed to load resource' not in m.text else None)
     return pg
@@ -124,38 +131,25 @@ with sync_playwright() as p:
     host.wait_for_timeout(300)
     check('🦊' in host.inner_text('#arc'), 'l\'avatar cambiato da Luca in partita arriva all\'host')
 
-    # Il server di presentazione dell'host cade per poco: nessun avviso, il gioco va avanti
-    def host_peer(js):
-        return host.evaluate(f"(() => {{ const p = window.__mockPeers.find(p => p.id.startsWith('straccia-camicia') && !p.destroyed); {js} }})()")
-    host_peer('p.dropServer()'); host.wait_for_timeout(2500)
-    check(host.locator('#banner').is_hidden(), 'calo breve del server: nessun avviso a chi ospita')
-    host_peer('p.serverUp()'); host.wait_for_timeout(2500)
-    check(host_peer('return p.disconnected') is False, 'l\'host si ricollega da solo')
-    # Ora cade a lungo: compare l'avviso, poi sparisce quando torna
-    host_peer('p.dropServer()'); host.wait_for_timeout(6500)
-    check('nessun altro può entrare' in host.inner_text('#banner'), 'calo lungo: avviso chiaro → ' + host.inner_text('#banner'))
-    host_peer('p.serverUp()'); host.wait_for_timeout(7000)
-    check(host.locator('#banner').is_hidden(), 'il server torna: l\'avviso sparisce da solo')
-    names = host.evaluate("window.__scSession.room.order.length")
-    check(names == 3, f'ricollegarsi non duplica nulla nella stanza ({names} giocatori)')
-    plays_before = host.evaluate("window.__scSession.room.game.plays")
+    # Chi ha creato la stanza perde la linea: la partita continua per gli altri, poi rientra da solo
+    host.evaluate("window.__scSession._drop()")
+    host.wait_for_timeout(2500)
+    check(host.locator('#banner').is_hidden(), 'la linea torna: niente avviso rimasto a schermo')
+    info = room_info(code)
+    check(info['members'] == 3 and all(info['connected']), f'ricollegarsi non duplica nulla nella stanza ({info})')
+    plays_before = room_info(code)['plays']
     for step in range(40):
         for name, pg in pages.items():
             if pg.locator('#my-deck.ready').count(): pg.click('#my-deck')
         host.wait_for_timeout(60)
-    check(host.evaluate("window.__scSession.room.game.plays") > plays_before, 'e la partita continua')
+    check(room_info(code)['plays'] > plays_before, 'e la partita continua')
 
-    # Luca perde sia il server sia il collegamento con l'host: deve riprovare finché torna
-    def luca_peer(js):
-        return g1.evaluate(f"(() => {{ const p = window.__mockPeers.find(p => p.id.startsWith('anon-') && !p.destroyed); {js} }})()")
-    luca_peer('p.dropServer(); Object.values(p.conns).forEach(c => c.close())')
-    g1.wait_for_timeout(1500)
+    # Luca perde la linea: vede l'avviso, si ricollega da solo e tiene il suo avatar
+    g1.evaluate("window.__scSession._drop()")
     check('riprovo' in g1.inner_text('#banner'), 'Luca vede che la connessione è caduta: ' + g1.inner_text('#banner'))
-    g1.wait_for_timeout(3000)
-    luca_peer('p.serverUp()')
     g1.wait_for_selector('#banner', state='hidden', timeout=15000)
-    check(True, 'appena torna la linea Luca si ricollega da solo')
-    check(host.evaluate("window.__scSession.room.members.get(window.__scSession.room.order[1]).connected"), 'e l\'host lo vede di nuovo collegato')
+    check(True, 'Luca si ricollega da solo')
+    check(room_info(code)['connected'][1], 'e il tavolo lo vede di nuovo collegato')
     host.wait_for_timeout(300)
     check('🦊' in host.inner_text('#arc'), 'dopo il ricollegamento Luca tiene l\'avatar scelto in partita')
 
@@ -166,7 +160,6 @@ with sync_playwright() as p:
     seats = ' | '.join(state(host)['seats'])
     check('gioca da solo' in seats or 'in camicia' in seats, f'Sara disconnessa gioca in automatico: {seats}')
     g2 = ctx.new_page(); g2.set_viewport_size({'width': 390, 'height': 844})
-    g2.add_init_script(MOCK)
     # Sui telefoni veri ognuno ha la sua memoria; qui le pagine la condividono, quindi la reimposto per Sara.
     g2.add_init_script(f"sessionStorage.setItem('sc-cid','{sara_cid}'); sessionStorage.setItem('sc-joined','{code}'); localStorage.setItem('sc-prefs', JSON.stringify({{name:'Sara', lang:'en', setup:true}}))")
     g2.goto(g2_url)
@@ -176,8 +169,7 @@ with sync_playwright() as p:
     pages['sara'] = g2
 
     # Schiaffo: forzo una doppia in cima e faccio battere Luca dal suo telefono
-    host.evaluate('''() => { const r = window.__scSession.room, g = r.game;
-        g.pile.push({ id: 'x1', s: 'C', r: 7 }, { id: 'x2', s: 'S', r: 7 }); r.broadcastState([]); }''')
+    push_pile(code, [{'id': 'x1', 's': 'C', 'r': 7}, {'id': 'x2', 's': 'S', 'r': 7}])
     host.wait_for_timeout(300)
     before = int(re.search(r'(\d+)', state(g1)['me']).group(1))
     g1.click('#btn-slap')
@@ -188,8 +180,7 @@ with sync_playwright() as p:
     g1.screenshot(path=f'{OUT}/multi-luca-2.png')
     # Schiaffo a vuoto da Sara: paga una carta
     host.wait_for_timeout(1300)
-    host.evaluate('''() => { const r = window.__scSession.room, g = r.game;
-        g.pile.push({ id: 'y1', s: 'C', r: 5 }, { id: 'y2', s: 'S', r: 6 }); r.broadcastState([]); }''')
+    push_pile(code, [{'id': 'y1', 's': 'C', 'r': 5}, {'id': 'y2', 's': 'S', 'r': 6}])
     host.wait_for_timeout(300)
     me2 = state(g2)['me']
     check(not re.search(r'carte|carta', me2), f'Sara rientrata vede ancora l\'inglese: {me2!r}')

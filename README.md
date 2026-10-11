@@ -4,11 +4,11 @@
 
 <p align="center">
   <b>Il gioco di carte italiano, online con gli amici.</b><br>
-  Ognuno dal suo telefono o PC, da 2 a 6 giocatori. Gratis, senza registrazione, senza server.
+  Ognuno dal suo telefono o PC, da 2 a 6 giocatori. Gratis, senza registrazione.
 </p>
 
 <p align="center">
-  <a href="https://developermatt02.github.io/straccia-camicia-p2p/"><b>Gioca ora</b></a>
+  <a href="https://developermatt02.github.io/straccia-camicia-p2p/"><b>Gioca ora</b></a> <!-- da aggiornare con l'indirizzo Cloudflare dopo il primo npm run deploy -->
   &nbsp;&nbsp;|&nbsp;&nbsp;
   <a href="README.en.md">English version</a>
 </p>
@@ -36,7 +36,7 @@ Straccia Camicia (o scamicia, cavacamisa, tras in camisa, pela gallina, a second
 
 - **Online tra amici**: stanza con codice di 4 lettere o link da condividere, da 2 a 6 giocatori.
 - **Gira su tutto**: telefono, tablet e PC, direttamente dal browser. Si può aggiungere alla schermata Home come un'app.
-- **Gratis davvero**: è un sito statico su GitHub Pages; i dispositivi si parlano direttamente tra loro, quindi non c'è nessun server da pagare.
+- **Gratis davvero**: sito e stanze girano sul piano gratuito di Cloudflare. Funziona su qualsiasi rete, anche 4G/5G.
 - **Tutte le regole**, più le varianti regionali da scegliere per ogni stanza.
 - **Carte vere**: napoletane e piacentine dalle scansioni di mazzi reali, più uno stile moderno con i numeri grandi, comodo sul telefono. Ognuno sceglie il suo alla prima apertura e lo cambia quando vuole, anche a partita in corso.
 - **Avatar**: l'iniziale del nome, un disegno fatto apposta (moka, cornetto, Vesuvio, i quattro semi…) o un'emoji. Nome, mazzo e avatar restano salvati nel browser.
@@ -83,21 +83,20 @@ Comandi: tocca il tuo mazzetto per girare la carta, il pulsante con la mano per 
 
 Da sapere:
 
-- **Il tavolo vive sul dispositivo di chi crea la stanza**, che deve tenere la pagina aperta. Se la chiude, la stanza si chiude per tutti.
-- Se qualcun altro perde la connessione, le sue carte continuano a giocare da sole. Riaprendo lo stesso link rientra al suo posto.
+- **Il tavolo vive sul server**, non sul telefono di nessuno: se chi ha creato la stanza risponde a un messaggio o perde la linea, la partita va avanti.
+- Chi perde la connessione si ricollega da solo; nel frattempo le sue carte giocano da sole. Riaprendo lo stesso link si rientra al proprio posto.
+- Se chi ha creato la stanza esce dal menu, la stanza si chiude per tutti.
 - Chi entra a partita iniziata guarda e gioca dalla partita successiva.
 
-## Se qualcuno non riesce a entrare
+## Pubblicare il gioco
 
-I dispositivi provano prima a collegarsi direttamente. Molte reti però lo bloccano: quasi tutte le reti mobili 4G/5G italiane (sono dietro un NAT condiviso) e alcuni Wi-Fi universitari o aziendali. Se entrambi siete su rete mobile, di solito serve un server TURN, un "ponte" che fa passare i dati quando il collegamento diretto non riesce.
+Il sito e le stanze stanno insieme su [Cloudflare](https://www.cloudflare.com), con il piano gratuito: il sito è servito come file statici e ogni stanza è un [Durable Object](https://developers.cloudflare.com/durable-objects/), una piccola istanza dedicata a un codice a cui i telefoni si collegano via WebSocket.
 
-Per attivarlo gratis con [Open Relay di Metered](https://www.metered.ca/tools/openrelay/) (20 GB al mese, molto più di quanto serve: una partita scambia pochi kilobyte):
+1. Crea un account Cloudflare gratuito (senza carta di credito).
+2. Dalla cartella del progetto, la prima volta: `npx wrangler login`.
+3. Per pubblicare: `npm run deploy`. Il gioco va online su `https://straccia-camicia.<tuo-sottodominio>.workers.dev`.
 
-1. Crea un account gratuito su [metered.ca](https://www.metered.ca/tools/openrelay/).
-2. Nella dashboard, nella sezione del server TURN, copia l'indirizzo per le credenziali, del tipo `https://NOMEAPP.metered.live/api/v1/turn/credentials?apiKey=…`.
-3. Incollalo in [`js/config.js`](js/config.js) nella riga `TURN_CREDENTIALS_URL`, salva e pubblica.
-
-La chiave finisce nel sito pubblico: al massimo qualcuno potrebbe consumare i tuoi 20 GB gratuiti. Se il servizio non risponde, il gioco prova comunque il collegamento diretto.
+Senza metodo di pagamento non può partire nessun addebito: se un giorno si superano i [limiti gratuiti](https://developers.cloudflare.com/durable-objects/platform/pricing/), le nuove stanze non si aprono fino al giorno dopo.
 
 ## Com'è fatto
 
@@ -106,15 +105,18 @@ JavaScript puro, senza framework, compilato con [Vite](https://vite.dev). Font e
 | File | Cosa contiene |
 | --- | --- |
 | [`js/engine.js`](js/engine.js) | Le regole del gioco, senza grafica |
-| [`js/room.js`](js/room.js) | La stanza: turni, timer, schiaffi, classifica (gira su chi crea la stanza) |
-| [`js/net.js`](js/net.js) | Il collegamento tra i dispositivi con [PeerJS](https://peerjs.com) (WebRTC) |
+| [`js/room.js`](js/room.js) | La stanza: turni, timer, schiaffi, classifica (gira sul server; nella prova contro il computer, sul telefono) |
+| [`js/net.js`](js/net.js) | Il collegamento alla stanza via WebSocket, con ricollegamento automatico |
+| [`server/hub.js`](server/hub.js) | La stanza sul server: collega i giocatori alla partita |
+| [`server/worker.js`](server/worker.js) | Il server su Cloudflare: sito + stanze (Durable Objects) |
+| [`server/vite-plugin.js`](server/vite-plugin.js) | Le stesse stanze in locale, dentro Vite, per lo sviluppo |
 | [`js/cards.js`](js/cards.js) | Le carte nei tre stili: immagini vere e carte moderne in SVG |
 | [`js/avatars.js`](js/avatars.js) | Gli avatar: disegni in SVG ed emoji |
 | [`js/i18n.js`](js/i18n.js) | I testi in italiano e inglese |
 | [`js/main.js`](js/main.js) | L'interfaccia |
 | [`js/audio.js`](js/audio.js) | Suoni e vibrazione |
 
-Chi crea la stanza fa da arbitro: tiene lo stato della partita e manda agli altri solo quello che possono vedere, quindi nessuno può sbirciare le carte coperte.
+La stanza sul server fa da arbitro: tiene lo stato della partita e manda a ognuno solo quello che può vedere, quindi nessuno può sbirciare le carte coperte né barare.
 
 ### Sviluppo
 
@@ -122,31 +124,30 @@ Serve Node.js 20.19 o più recente.
 
 ```sh
 npm install                       # la prima volta
-npm run dev                       # gioco su http://localhost:5173, si aggiorna a ogni modifica
+npm run dev                       # gioco e stanze su http://localhost:5173, si aggiorna a ogni modifica
 npm run build                     # versione da pubblicare, nella cartella dist/
 npm run preview                   # prova la versione compilata
 ```
 
 Con `npm run dev` il gioco è raggiungibile anche dal telefono sulla stessa rete Wi-Fi: Vite stampa l'indirizzo da aprire.
 
-Il sito si pubblica da solo su GitHub Pages a ogni push su `main` (vedi [`.github/workflows/pages.yml`](.github/workflows/pages.yml)). Una volta sola, in **Settings → Pages → Build and deployment**, la voce **Source** va impostata su **GitHub Actions**.
+In sviluppo non serve Cloudflare: le stanze girano dentro Vite con lo stesso codice del server. Per provare proprio il server Cloudflare in locale: `npm run build && npx wrangler dev`.
 
 ### Test
 
 ```sh
-npm test                                  # regole e stanza (serve solo Node.js)
-npm run build && npx vite preview --port 8765 &   # poi, in un altro terminale:
+npm test                                  # regole, stanza, server e collegamento (serve solo Node.js)
+npm run build && STRACCIA_TEST=1 npx vite preview --port 8765 &   # poi, in un altro terminale:
 python3 tests/e2e_multi.py                # partita a 3 dispositivi nel browser (serve Playwright)
 ```
 
-I test delle regole giocano 2000 partite casuali con 2–6 giocatori e 1–3 mazzi controllando che non si perda nessuna carta, e verificano che la partita infinita del 2017 venga riconosciuta. Il test nel browser simula tre telefoni (anche in lingue diverse) che entrano nella stessa stanza, giocano, si mandano sfottò, si schiaffano, si disconnettono e rientrano, anche quando cade il server di presentazione di PeerJS.
+I test delle regole giocano 2000 partite casuali con 2–6 giocatori e 1–3 mazzi controllando che non si perda nessuna carta, e verificano che la partita infinita del 2017 venga riconosciuta. Il test nel browser simula tre telefoni (anche in lingue diverse) che entrano nella stessa stanza, giocano, si mandano sfottò, si schiaffano, perdono la linea e si ricollegano da soli.
 
 ## Crediti
 
 - Regole e varianti dalla voce [Straccia camicia](https://it.wikipedia.org/wiki/Straccia_camicia) di Wikipedia.
 - La partita infinita è quella trovata con [drago-96/cavacamisa](https://github.com/drago-96/cavacamisa).
 - Carte napoletane: scansioni di un mazzo Dal Negro di Trocche100; carte piacentine: scansione di Florixc. Entrambe da Wikimedia Commons, di pubblico dominio. Dettagli in [`public/carte/CREDITI.md`](public/carte/CREDITI.md).
-- Collegamento peer-to-peer con [PeerJS](https://github.com/peers/peerjs) (licenza MIT).
 
 ## Licenza
 

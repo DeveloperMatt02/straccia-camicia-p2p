@@ -1,113 +1,124 @@
-// Test del caricamento dei server TURN: node tests/net.test.mjs
+// Test del collegamento alla stanza (js/net.js) con WebSocket finti: node tests/net.test.mjs
 import assert from 'node:assert/strict';
+import { RoomHub } from '../server/hub.js';
+import { fakeClock } from './fake-clock.mjs';
+
+globalThis.sessionStorage = (() => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) }; })();
+const net = await import('../js/net.js');
 
 let passed = 0;
 async function test(name, fn) {
   try { await fn(); passed++; console.log('ok  -', name); }
   catch (e) { console.error('FAIL-', name); throw e; }
 }
-// Ogni test usa una copia nuova del modulo, perché tiene in memoria il risultato.
-const fresh = async () => import(`../js/net.js?${Math.random()}`);
-const TURN = [{ urls: 'turn:global.relay.metered.ca:80', username: 'u', credential: 'p' }];
 
-await test('senza indirizzo si usano solo i server STUN', async () => {
-  const net = await fresh();
-  const ice = await net.loadIceServers('', () => { throw new Error('non deve chiamare'); });
-  assert.ok(ice.every(s => s.urls.startsWith('stun:')));
-  assert.equal(net.hasTurn(), false);
-});
-
-await test('con il servizio che risponde si aggiungono i server TURN', async () => {
-  const net = await fresh();
-  let calls = 0;
-  const fakeFetch = async () => { calls++; return { ok: true, json: async () => TURN }; };
-  const ice = await net.loadIceServers('https://x.metered.live/api/v1/turn/credentials?apiKey=k', fakeFetch);
-  assert.ok(ice.some(s => s.urls.startsWith('stun:')), 'tiene anche STUN');
-  assert.deepEqual(ice.at(-1), TURN[0]);
-  assert.equal(net.hasTurn(), true);
-  await net.loadIceServers('https://x.metered.live/api/v1/turn/credentials?apiKey=k', fakeFetch);
-  assert.equal(calls, 1, 'le credenziali si chiedono una volta sola');
-});
-
-await test('se il servizio non risponde si gioca lo stesso con STUN, e si riprova dopo', async () => {
-  const net = await fresh();
-  let calls = 0;
-  const down = async () => { calls++; throw new Error('rete giù'); };
-  const ice = await net.loadIceServers('https://x/creds', down);
-  assert.ok(ice.length >= 1 && !net.hasTurn());
-  await net.loadIceServers('https://x/creds', down);
-  assert.equal(calls, 2);
-});
-
-await test('una risposta di errore (es. chiave sbagliata) non blocca il gioco', async () => {
-  const net = await fresh();
-  const ice = await net.loadIceServers('https://x/creds', async () => ({ ok: false, json: async () => ({ error: 'bad key' }) }));
-  assert.ok(ice.length >= 1 && !net.hasTurn());
-});
-
-// Orologio finto per il ricollegamento al server di presentazione.
-function fakeTimers() {
-  let now = 0, id = 0; const q = new Map();
-  return {
-    setTimeout: (fn, ms) => { q.set(++id, { at: now + ms, fn }); return id; },
-    clearTimeout: k => q.delete(k),
-    advance(ms) {
-      const end = now + ms;
-      for (;;) {
-        let next = null;
-        for (const [k, v] of q) if (v.at <= end && (!next || v.at < next[1].at)) next = [k, v];
-        if (!next) break;
-        q.delete(next[0]); now = next[1].at; next[1].fn();
-      }
-      now = end;
-    },
-  };
-}
-function fakePeer() {
-  return { disconnected: false, destroyed: false, reconnects: 0, reconnect() { this.reconnects++; } };
+// Una "rete" finta: i WebSocket del gioco parlano con dei RoomHub in memoria.
+function fakeNet(clock) {
+  const hubs = new Map();
+  const state = { down: false, sockets: [] };
+  class FakeWS {
+    constructor(url) {
+      this.url = url; this.readyState = 0; state.sockets.push(this);
+      const u = new URL(url);
+      const code = u.pathname.split('/').pop();
+      clock.timers.setTimeout(() => {
+        if (state.down) { this.readyState = 3; this.onclose?.(); return; }
+        let hub = hubs.get(code); if (!hub) { hub = new RoomHub({ timers: clock.timers, now: clock.now }); hubs.set(code, hub); }
+        this.readyState = 1; this.onopen?.();
+        const conn = { send: m => clock.timers.setTimeout(() => this.readyState === 1 && !this.silent && this.onmessage?.({ data: JSON.stringify(m) }), 1),
+          close: () => clock.timers.setTimeout(() => this.close(), 1) };
+        this.h = hub.connect(conn, { cid: u.searchParams.get('cid'), create: u.searchParams.get('create') === '1' });
+      }, 5);
+    }
+    send(s) { if (this.readyState !== 1) return; const m = JSON.parse(s); clock.timers.setTimeout(() => this.h?.message(m), 1); }
+    close() { if (this.readyState === 3) return; this.readyState = 3; this.h?.closed(); this.onclose?.(); }
+  }
+  return { FakeWS, hubs, state };
 }
 
-await test('server di presentazione: un calo breve non mostra nessun avviso', async () => {
-  const net = await fresh();
-  const timers = fakeTimers(), peer = fakePeer(), log = [];
-  const s = net.keepSignaling(peer, { timers, onDown: () => log.push('down'), onUp: () => log.push('up') });
-  peer.disconnected = true; s.down();
-  timers.advance(1600);
-  assert.equal(peer.reconnects, 1, 'riprova da solo');
-  peer.disconnected = false; s.up();                 // PeerJS rimanda 'open'
-  timers.advance(10000);
-  assert.deepEqual(log, [], 'nessun avviso e niente da togliere');
+const loc = { protocol: 'https:', host: 'gioco.example' };
+
+await test('indirizzo della stanza: stesso sito, wss in https', () => {
+  assert.equal(net.roomUrl('KMRT', { cid: 'abc', create: 1 }, loc), 'wss://gioco.example/ws/KMRT?cid=abc&create=1');
+  assert.equal(net.roomUrl('KMRT', { cid: 'abc' }, { protocol: 'http:', host: 'localhost:5173' }), 'ws://localhost:5173/ws/KMRT?cid=abc');
 });
 
-await test('server di presentazione: se il calo dura arriva l\'avviso, e sparisce al ritorno', async () => {
-  const net = await fresh();
-  const timers = fakeTimers(), peer = fakePeer(), log = [];
-  const s = net.keepSignaling(peer, { timers, onDown: () => log.push('down'), onUp: () => log.push('up') });
-  peer.disconnected = true;
-  s.down();
-  timers.advance(1500); s.down();                    // il tentativo fallisce: PeerJS rimanda 'disconnected'
-  timers.advance(3000); s.down();
-  timers.advance(1000);
-  assert.deepEqual(log, ['down']);
-  assert.ok(peer.reconnects >= 2, 'continua a riprovare');
-  for (let k = 0; k < 10; k++) { timers.advance(20000); s.down(); }
-  assert.ok(peer.reconnects >= 10, 'non smette mai di riprovare');
-  peer.disconnected = false; s.up();
-  assert.deepEqual(log, ['down', 'up']);
-  s.down(); peer.disconnected = true;
-  timers.advance(4000);
-  assert.deepEqual(log, ['down', 'up'], 'il conteggio riparte da capo');
+await test('crea una stanza, un altro entra; codice sbagliato: stanza non trovata', async () => {
+  const clock = fakeClock(); const { FakeWS } = fakeNet(clock);
+  const got = [];
+  const p = net.createHost({ name: 'Marco', code: 'ABCD', onMessage: m => got.push(m), WS: FakeWS, timers: clock.timers, now: clock.now, loc });
+  await clock.advance(50);
+  const host = await p;
+  assert.equal(host.isHost, true);
+  assert.ok(got.some(m => m.t === 'lobby'));
+  sessionStorage.setItem('sc-cid', 'secondo1');
+  const p2 = net.joinRoom({ code: 'ABCD', name: 'Luca', onMessage: () => {}, WS: FakeWS, timers: clock.timers, now: clock.now, loc });
+  await clock.advance(50);
+  assert.equal((await p2).isHost, false);
+  const p3 = net.joinRoom({ code: 'ZZZZ', name: 'Ugo', onMessage: () => {}, WS: FakeWS, timers: clock.timers, now: clock.now, loc });
+  const r3 = p3.catch(e => e);
+  await clock.advance(50);
+  assert.equal((await r3).code, 'peer-unavailable');
 });
 
-await test('server di presentazione: chiusa la stanza non riprova più', async () => {
-  const net = await fresh();
-  const timers = fakeTimers(), peer = fakePeer();
-  let closed = false;
-  const s = net.keepSignaling(peer, { timers, isClosed: () => closed });
-  peer.disconnected = true; s.down();
-  closed = true;
-  timers.advance(60000);
-  assert.equal(peer.reconnects, 0);
+await test('linea caduta: avviso, ricollegamento da solo, stesso posto', async () => {
+  const clock = fakeClock(); const { FakeWS, hubs, state } = fakeNet(clock);
+  sessionStorage.setItem('sc-cid', 'marco123');
+  const status = [];
+  const p = net.createHost({ name: 'Marco', code: 'LINE', onMessage: () => {}, onStatus: s => status.push(s), WS: FakeWS, timers: clock.timers, now: clock.now, loc });
+  await clock.advance(50);
+  const s = await p;
+  state.down = true;
+  s._drop();
+  assert.deepEqual(status, ['reconnecting']);
+  await clock.advance(10000);
+  assert.equal(hubs.get('LINE').room.members.get('marco123').connected, false);
+  state.down = false;
+  await clock.advance(6000);
+  assert.deepEqual(status, ['reconnecting', 'online']);
+  assert.equal(hubs.get('LINE').room.members.get('marco123').connected, true);
+  assert.equal(hubs.get('LINE').room.order.length, 1, 'nessun posto doppio');
+});
+
+await test('server muto (niente ping per 7 s): si ricollega', async () => {
+  const clock = fakeClock(); const { FakeWS, state } = fakeNet(clock);
+  sessionStorage.setItem('sc-cid', 'muto1234');
+  const status = [];
+  const p = net.createHost({ name: 'Marco', code: 'MUTE', onMessage: () => {}, onStatus: x => status.push(x), WS: FakeWS, timers: clock.timers, now: clock.now, loc });
+  await clock.advance(50);
+  await p;
+  // la connessione resta "aperta" ma non arriva più nulla
+  state.sockets.at(-1).silent = true;
+  await clock.advance(9000);
+  assert.ok(status.includes('reconnecting'));
+  await clock.advance(5000);
+  assert.ok(status.includes('online'));
+});
+
+await test('la stanza non esiste più al ricollegamento: si torna all\'inizio', async () => {
+  const clock = fakeClock(); const { FakeWS, hubs } = fakeNet(clock);
+  sessionStorage.setItem('sc-cid', 'gone1234');
+  const status = [];
+  const p = net.createHost({ name: 'Marco', code: 'GONE', onMessage: () => {}, onStatus: x => status.push(x), WS: FakeWS, timers: clock.timers, now: clock.now, loc });
+  await clock.advance(50);
+  const s = await p;
+  hubs.delete('GONE'); // per esempio il server è stato riavviato
+  s._drop();
+  await clock.advance(3000);
+  assert.deepEqual(status, ['reconnecting', 'lost']);
+});
+
+await test('codice già in uso: ne prova un altro', async () => {
+  const clock = fakeClock(); const { FakeWS, hubs } = fakeNet(clock);
+  sessionStorage.setItem('sc-cid', 'primo123');
+  const p = net.createHost({ name: 'A', code: 'SAME', onMessage: () => {}, WS: FakeWS, timers: clock.timers, now: clock.now, loc });
+  await clock.advance(50); await p;
+  sessionStorage.setItem('sc-cid', 'secon123');
+  const p2 = net.createHost({ name: 'B', code: 'SAME', onMessage: () => {}, WS: FakeWS, timers: clock.timers, now: clock.now, loc });
+  await clock.advance(100);
+  const s2 = await p2;
+  assert.notEqual(s2.code, 'SAME');
+  assert.equal(hubs.size, 2);
 });
 
 console.log(`\n${passed} test superati`);

@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>The Italian card game, online with friends.</b><br>
-  Everyone plays from their own phone or computer, 2 to 6 players. Free, no sign-up, no server.
+  Everyone plays from their own phone or computer, 2 to 6 players. Free, no sign-up.
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@ Straccia Camicia ("tear the shirt") is the Italian cousin of Beggar-My-Neighbour
 
 - **Online with friends**: a room with a 4-letter code or a shareable link, 2 to 6 players.
 - **Runs anywhere**: phone, tablet and computer, straight from the browser. You can add it to your home screen like an app.
-- **Actually free**: it's a static site on GitHub Pages and the devices talk directly to each other, so there's no server to pay for.
+- **Actually free**: the site and the rooms run on Cloudflare's free plan, and it works on any network, 4G/5G included.
 - **The full rules**, plus regional variants you pick per room.
 - **Real cards**: Neapolitan and Piacentine decks from scans of actual printed decks, plus a modern style with big numbers that reads well on a phone. Everyone picks their own the first time they open the game and can change it any time, even mid-game.
 - **Avatars**: your name's initial, a hand-drawn icon (moka pot, lucky horn, Vesuvius, the four suits…) or an emoji. Name, deck and avatar are remembered by the browser.
@@ -69,19 +69,19 @@ There's also a known card arrangement that makes the game go on forever, found i
 
 Controls: tap your pile to turn a card, the hand button to slap. On a computer, Space and B work too.
 
-Good to know: the table lives on the device of whoever created the room, so they need to keep the page open. If someone else drops out, their cards keep playing on their own, and reopening the same link puts them back in their seat.
+Good to know: if someone drops out, their cards keep playing on their own until they reconnect, and reopening the same link puts them back in their seat. If whoever created the room leaves from the menu, the room closes for everyone.
 
-If someone can't join, their network is blocking direct connections. Most Italian 4G/5G mobile networks do (they sit behind shared NAT), as do some university or office Wi-Fi networks. The fix is a TURN relay: create a free account on [Metered's Open Relay](https://www.metered.ca/tools/openrelay/) (20 GB a month, far more than a card game needs), copy the credentials URL (`https://APPNAME.metered.live/api/v1/turn/credentials?apiKey=…`) and paste it into `TURN_CREDENTIALS_URL` in [`js/config.js`](js/config.js).
+Rooms live on the server, not on anyone's phone: if whoever created the room answers a message or loses signal, the game goes on, and anyone who drops reconnects on their own.
 
 ## Host your own copy
 
-Fork the repository, then go to **Settings → Pages → Build and deployment** and set **Source** to **GitHub Actions**: every push to `main` builds the game with [Vite](https://vite.dev) and publishes it. To run it locally you need Node.js 20.19 or newer: `npm install`, then `npm run dev`.
+The site and the rooms are deployed together to Cloudflare's free plan: each room is a [Durable Object](https://developers.cloudflare.com/durable-objects/) the phones connect to over WebSocket. You need Node.js 20.19 or newer and a free Cloudflare account: `npm install`, `npx wrangler login` once, then `npm run deploy`. For local development, `npm run dev` runs the game and the rooms inside [Vite](https://vite.dev).
 
-The code is plain JavaScript: rules in [`js/engine.js`](js/engine.js), the room in [`js/room.js`](js/room.js), networking with [PeerJS](https://peerjs.com) in [`js/net.js`](js/net.js), the cards in [`js/cards.js`](js/cards.js) and [`public/carte/`](public/carte), avatars in [`js/avatars.js`](js/avatars.js), translations in [`js/i18n.js`](js/i18n.js). Run the tests with `npm test`.
+The code is plain JavaScript: rules in [`js/engine.js`](js/engine.js), the room in [`js/room.js`](js/room.js), the connection to the room in [`js/net.js`](js/net.js), the server in [`server/`](server), the cards in [`js/cards.js`](js/cards.js) and [`public/carte/`](public/carte), avatars in [`js/avatars.js`](js/avatars.js), translations in [`js/i18n.js`](js/i18n.js). Run the tests with `npm test`.
 
 ## Credits
 
-Rules from the Italian Wikipedia article [Straccia camicia](https://it.wikipedia.org/wiki/Straccia_camicia). The endless game is the one found with [drago-96/cavacamisa](https://github.com/drago-96/cavacamisa). Neapolitan cards: scans of a Dal Negro deck by Trocche100; Piacentine cards: scan by Florixc; both public domain, from Wikimedia Commons (details in [`public/carte/CREDITI.md`](public/carte/CREDITI.md)). Peer-to-peer networking by [PeerJS](https://github.com/peers/peerjs) (MIT).
+Rules from the Italian Wikipedia article [Straccia camicia](https://it.wikipedia.org/wiki/Straccia_camicia). The endless game is the one found with [drago-96/cavacamisa](https://github.com/drago-96/cavacamisa). Neapolitan cards: scans of a Dal Negro deck by Trocche100; Piacentine cards: scan by Florixc; both public domain, from Wikimedia Commons (details in [`public/carte/CREDITI.md`](public/carte/CREDITI.md)).
 
 ## License
 
