@@ -15,3 +15,6 @@ __pycache__/
 
 # Screenshot generati dai test
 tests/output/
+
+# Build
+dist/

@@ -75,13 +75,13 @@ If someone can't join, their network is blocking direct connections. Most Italia
 
 ## Host your own copy
 
-No build step, no dependencies. Fork the repository, then go to **Settings → Pages**, choose **Deploy from a branch**, branch **main**, folder **/ (root)**, and save. To run it locally, serve the folder with any static server (for example `python3 -m http.server`).
+Fork the repository, then go to **Settings → Pages → Build and deployment** and set **Source** to **GitHub Actions**: every push to `main` builds the game with [Vite](https://vite.dev) and publishes it. To run it locally you need Node.js 20.19 or newer: `npm install`, then `npm run dev`.
 
-The code is plain JavaScript: rules in [`js/engine.js`](js/engine.js), the room in [`js/room.js`](js/room.js), networking with [PeerJS](https://peerjs.com) in [`js/net.js`](js/net.js), the cards in [`js/cards.js`](js/cards.js) and [`carte/`](carte), avatars in [`js/avatars.js`](js/avatars.js), translations in [`js/i18n.js`](js/i18n.js). Run the tests with `npm test`.
+The code is plain JavaScript: rules in [`js/engine.js`](js/engine.js), the room in [`js/room.js`](js/room.js), networking with [PeerJS](https://peerjs.com) in [`js/net.js`](js/net.js), the cards in [`js/cards.js`](js/cards.js) and [`public/carte/`](public/carte), avatars in [`js/avatars.js`](js/avatars.js), translations in [`js/i18n.js`](js/i18n.js). Run the tests with `npm test`.
 
 ## Credits
 
-Rules from the Italian Wikipedia article [Straccia camicia](https://it.wikipedia.org/wiki/Straccia_camicia). The endless game is the one found with [drago-96/cavacamisa](https://github.com/drago-96/cavacamisa). Neapolitan cards: scans of a Dal Negro deck by Trocche100; Piacentine cards: scan by Florixc; both public domain, from Wikimedia Commons (details in [`carte/CREDITI.md`](carte/CREDITI.md)). Peer-to-peer networking by [PeerJS](https://github.com/peers/peerjs) (MIT).
+Rules from the Italian Wikipedia article [Straccia camicia](https://it.wikipedia.org/wiki/Straccia_camicia). The endless game is the one found with [drago-96/cavacamisa](https://github.com/drago-96/cavacamisa). Neapolitan cards: scans of a Dal Negro deck by Trocche100; Piacentine cards: scan by Florixc; both public domain, from Wikimedia Commons (details in [`public/carte/CREDITI.md`](public/carte/CREDITI.md)). Peer-to-peer networking by [PeerJS](https://github.com/peers/peerjs) (MIT).
 
 ## License
 

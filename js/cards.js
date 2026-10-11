@@ -156,8 +156,8 @@ function use(style, s, x, y, scale = 0.5, rot = 0) {
 function indexText(style, card, x, y, anchor, rotate = false) {
   const color = SUIT_COLOR[style][card.s];
   const font = style === 'moderno'
-    ? `font-family="Archivo, system-ui, sans-serif" font-weight="800" font-stretch="75%"`
-    : `font-family="'Bodoni Moda', 'Didot', Georgia, serif" font-weight="700"`;
+    ? `font-family="'Archivo Variable', Archivo, system-ui, sans-serif" font-weight="800" font-stretch="75%"`
+    : `font-family="'Bodoni Moda Variable', 'Bodoni Moda', 'Didot', Georgia, serif" font-weight="700"`;
   const size = style === 'moderno' ? 50 : 44;
   const tr = rotate ? ` transform="rotate(180 ${x} ${y})"` : '';
   return `<text x="${x}" y="${y}" text-anchor="${anchor}" dominant-baseline="hanging" font-size="${size}" fill="${color}" ${font}${tr}>${card.r}</text>`;
@@ -257,7 +257,7 @@ export function cardSVG(card, style = 'napoletano', payLabel = n => `paga ${n}`)
   let tag = '';
   if (style === 'moderno' && card.r <= 3) {
     tag = `<g transform="translate(${W - 14} 16)"><rect x="-58" y="0" width="58" height="24" rx="12" fill="#111"/>
-      <text x="-29" y="12.5" text-anchor="middle" dominant-baseline="central" font-family="Archivo, system-ui, sans-serif" font-weight="700" font-size="14" fill="#fff">${tagText}</text></g>`;
+      <text x="-29" y="12.5" text-anchor="middle" dominant-baseline="central" font-family="'Archivo Variable', Archivo, system-ui, sans-serif" font-weight="700" font-size="14" fill="#fff">${tagText}</text></g>`;
   }
 
   const svg = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img">

@@ -13,8 +13,8 @@
   --line: rgba(255, 246, 236, .16);
   --ok: #8FD19E;
   --danger: #FF8A7A;
-  --display: 'Bodoni Moda', 'Didot', 'Bodoni 72', Georgia, serif;
-  --ui: 'Archivo', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --display: 'Bodoni Moda Variable', 'Bodoni Moda', 'Didot', 'Bodoni 72', Georgia, serif;
+  --ui: 'Archivo Variable', 'Archivo', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --card-w: clamp(62px, min(24vw, 12.5dvh), 132px);
   --radius-s: 8px;
   --radius-m: 14px;

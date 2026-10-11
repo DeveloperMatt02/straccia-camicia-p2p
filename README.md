@@ -101,7 +101,7 @@ La chiave finisce nel sito pubblico: al massimo qualcuno potrebbe consumare i tu
 
 ## Com'è fatto
 
-JavaScript puro, senza framework né passaggi di build. Napoletane e piacentine sono immagini WebP leggere (circa 30 KB a carta) in [`carte/`](carte); lo stile moderno è disegnato in SVG e i suoni sono sintetizzati al volo.
+JavaScript puro, senza framework, compilato con [Vite](https://vite.dev). Font e librerie fanno parte del progetto, quindi nulla viene scaricato da siti esterni. Napoletane e piacentine sono immagini WebP leggere (circa 30 KB a carta) in [`public/carte/`](public/carte); lo stile moderno è disegnato in SVG e i suoni sono sintetizzati al volo.
 
 | File | Cosa contiene |
 | --- | --- |
@@ -116,12 +116,27 @@ JavaScript puro, senza framework né passaggi di build. Napoletane e piacentine 
 
 Chi crea la stanza fa da arbitro: tiene lo stato della partita e manda agli altri solo quello che possono vedere, quindi nessuno può sbirciare le carte coperte.
 
+### Sviluppo
+
+Serve Node.js 20.19 o più recente.
+
+```sh
+npm install                       # la prima volta
+npm run dev                       # gioco su http://localhost:5173, si aggiorna a ogni modifica
+npm run build                     # versione da pubblicare, nella cartella dist/
+npm run preview                   # prova la versione compilata
+```
+
+Con `npm run dev` il gioco è raggiungibile anche dal telefono sulla stessa rete Wi-Fi: Vite stampa l'indirizzo da aprire.
+
+Il sito si pubblica da solo su GitHub Pages a ogni push su `main` (vedi [`.github/workflows/pages.yml`](.github/workflows/pages.yml)). Una volta sola, in **Settings → Pages → Build and deployment**, la voce **Source** va impostata su **GitHub Actions**.
+
 ### Test
 
 ```sh
-npm test                          # regole e stanza (serve solo Node.js)
-python3 -m http.server 8765 &     # poi, in un altro terminale:
-python3 tests/e2e_multi.py        # partita a 3 dispositivi nel browser (serve Playwright)
+npm test                                  # regole e stanza (serve solo Node.js)
+npm run build && npx vite preview --port 8765 &   # poi, in un altro terminale:
+python3 tests/e2e_multi.py                # partita a 3 dispositivi nel browser (serve Playwright)
 ```
 
 I test delle regole giocano 2000 partite casuali con 2–6 giocatori e 1–3 mazzi controllando che non si perda nessuna carta, e verificano che la partita infinita del 2017 venga riconosciuta. Il test nel browser simula tre telefoni (anche in lingue diverse) che entrano nella stessa stanza, giocano, si mandano sfottò, si schiaffano, si disconnettono e rientrano, anche quando cade il server di presentazione di PeerJS.
@@ -130,7 +145,7 @@ I test delle regole giocano 2000 partite casuali con 2–6 giocatori e 1–3 maz
 
 - Regole e varianti dalla voce [Straccia camicia](https://it.wikipedia.org/wiki/Straccia_camicia) di Wikipedia.
 - La partita infinita è quella trovata con [drago-96/cavacamisa](https://github.com/drago-96/cavacamisa).
-- Carte napoletane: scansioni di un mazzo Dal Negro di Trocche100; carte piacentine: scansione di Florixc. Entrambe da Wikimedia Commons, di pubblico dominio. Dettagli in [`carte/CREDITI.md`](carte/CREDITI.md).
+- Carte napoletane: scansioni di un mazzo Dal Negro di Trocche100; carte piacentine: scansione di Florixc. Entrambe da Wikimedia Commons, di pubblico dominio. Dettagli in [`public/carte/CREDITI.md`](public/carte/CREDITI.md).
 - Collegamento peer-to-peer con [PeerJS](https://github.com/peers/peerjs) (licenza MIT).
 
 ## Licenza

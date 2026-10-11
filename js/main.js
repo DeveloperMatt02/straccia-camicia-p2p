@@ -5,6 +5,9 @@ import { sfx, unlock, setSound, setVibrate } from './audio.js';
 import { payValue } from './engine.js';
 import { t, nCards, cardLabel, setLang, getLang, detectLang, applyStatic, LANGS } from './i18n.js';
 import { avatarHTML, AVATAR_IDS, AVATAR_EMOJI } from './avatars.js';
+// Font dentro il progetto: funzionano anche offline e nelle app.
+import '@fontsource-variable/archivo/wdth.css';
+import '@fontsource-variable/bodoni-moda/opsz.css';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -101,15 +104,16 @@ function setBusy(on, label) {
   $('#home-error').style.color = on ? 'var(--muted)' : '';
 }
 
-// La libreria PeerJS arriva da un CDN gratuito (con riserva).
-function loadPeer() {
-  if (window.Peer) return Promise.resolve();
-  const urls = ['https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js', 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js'];
-  return urls.reduce((p, url) => p.catch(() => new Promise((res, rej) => {
-    const s = document.createElement('script');
-    s.src = url; s.onload = () => (window.Peer ? res() : rej()); s.onerror = rej;
-    document.head.appendChild(s);
-  })), Promise.reject()).catch(() => { const e = new Error('nolib'); e.code = 'nolib'; throw e; });
+// PeerJS fa parte del progetto (niente CDN esterni): si scarica solo quando
+// serve, cioè quando si crea una stanza o si entra in una. I test possono
+// sostituirlo impostando window.Peer prima.
+async function loadPeer() {
+  if (window.Peer) return;
+  try {
+    const m = await import('peerjs');
+    window.Peer = m.Peer || m.default?.Peer || m.default;
+  } catch { const e = new Error('nolib'); e.code = 'nolib'; throw e; }
+  if (!window.Peer) { const e = new Error('nolib'); e.code = 'nolib'; throw e; }
 }
 
 async function doCreate() {

@@ -1,5 +1,5 @@
 # Prova end-to-end con 3 "dispositivi" (pagine) collegati dal finto PeerJS.
-# Uso: avvia un server nella cartella del progetto (python3 -m http.server 8765),
+# Uso: compila e avvia l'anteprima (npm run build && npx vite preview --port 8765),
 #      poi: python3 tests/e2e_multi.py [cartella-screenshot]
 import sys, re
 from playwright.sync_api import sync_playwright
@@ -13,8 +13,8 @@ errors = []
 def page(ctx, label, w=390, h=844):
     pg = ctx.new_page()
     pg.set_viewport_size({'width': w, 'height': h})
-    pg.route('**/fonts.googleapis.com/**', lambda r: r.abort())
-    pg.route('**/peerjs.min.js', lambda r: r.fulfill(status=200, content_type='application/javascript', body=MOCK))
+    # Il finto PeerJS si installa prima del gioco: il gioco usa window.Peer se c'è già.
+    pg.add_init_script(MOCK)
     pg.on('pageerror', lambda e: errors.append(f'{label}: {e}'))
     pg.on('console', lambda m: errors.append(f'{label}: {m.text}') if m.type == 'error' and 'Failed to load resource' not in m.text else None)
     return pg
@@ -166,8 +166,7 @@ with sync_playwright() as p:
     seats = ' | '.join(state(host)['seats'])
     check('gioca da solo' in seats or 'in camicia' in seats, f'Sara disconnessa gioca in automatico: {seats}')
     g2 = ctx.new_page(); g2.set_viewport_size({'width': 390, 'height': 844})
-    g2.route('**/fonts.googleapis.com/**', lambda r: r.abort())
-    g2.route('**/peerjs.min.js', lambda r: r.fulfill(status=200, content_type='application/javascript', body=MOCK))
+    g2.add_init_script(MOCK)
     # Sui telefoni veri ognuno ha la sua memoria; qui le pagine la condividono, quindi la reimposto per Sara.
     g2.add_init_script(f"sessionStorage.setItem('sc-cid','{sara_cid}'); sessionStorage.setItem('sc-joined','{code}'); localStorage.setItem('sc-prefs', JSON.stringify({{name:'Sara', lang:'en', setup:true}}))")
     g2.goto(g2_url)
