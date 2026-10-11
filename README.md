@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://developermatt02.github.io/straccia-camicia-p2p/"><b>Gioca ora</b></a> <!-- da aggiornare con l'indirizzo Cloudflare dopo il primo npm run deploy -->
+  <a href="https://straccia-camicia.matteotrossi002.workers.dev/"><b>Gioca ora</b></a>
   &nbsp;&nbsp;|&nbsp;&nbsp;
   <a href="README.en.md">English version</a>
 </p>

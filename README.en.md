@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://TUO-NOME-UTENTE.github.io/straccia-camicia/"><b>Play now</b></a>
+  <a href="https://straccia-camicia.matteotrossi002.workers.dev/"><b>Play now</b></a>
   &nbsp;&nbsp;|&nbsp;&nbsp;
   <a href="README.md">Versione italiana</a>
 </p>
