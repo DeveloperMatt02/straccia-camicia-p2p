@@ -1,6 +1,9 @@
 // Interfaccia di Straccia Camicia: schermate, tavolo, animazioni e comandi.
 import { installSprite, cardHTML, backHTML, backSVG, preloadDeck, STYLES } from './cards.js';
-import { createHost, joinRoom, createPractice, normalizeCode } from './net.js';
+import { createHost, joinRoom, createPractice, normalizeCode, onAppResume } from './net.js';
+import { loadPrefs, savePrefs as persistPrefs } from './storage.js';
+import { WEB_BASE_URL } from './config.js';
+import { Share } from '@capacitor/share';
 import { sfx, unlock, setSound, setVibrate } from './audio.js';
 import { payValue } from './engine.js';
 import { t, nCards, cardLabel, setLang, getLang, detectLang, applyStatic, LANGS } from './i18n.js';
@@ -18,12 +21,11 @@ const av = (name, avatar, opts = {}) => avatarHTML({ name, avatar, hue: hueOf(na
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------------------------------------------------------------------------
-// Preferenze locali (restano nel browser: localStorage 'sc-prefs')
+// Preferenze locali (browser: localStorage 'sc-prefs'; app: Capacitor Preferences, vedi storage.js)
 // setup = la schermata di benvenuto è già stata completata.
 // ---------------------------------------------------------------------------
-const prefs = Object.assign({ name: '', style: 'napoletano', avatar: '', sound: true, vibrate: true, lang: null, setup: false },
-  (() => { try { return JSON.parse(localStorage.getItem('sc-prefs') || '{}'); } catch { return {}; } })());
-function savePrefs() { try { localStorage.setItem('sc-prefs', JSON.stringify(prefs)); } catch {} }
+const prefs = await loadPrefs({ name: '', style: 'napoletano', avatar: '', sound: true, vibrate: true, lang: null, setup: false });
+function savePrefs() { persistPrefs(prefs); }
 setSound(prefs.sound); setVibrate(prefs.vibrate);
 setLang(detectLang(prefs.lang));
 const card = (c, style = prefs.style) => cardHTML(c, style, n => t('pay', { n }));
@@ -164,6 +166,7 @@ function leave(message) {
 function onMessage(m) {
   switch (m.t) {
     case 'welcome': myCid = m.you; break;
+    case 'hostChanged': if (session) session.isHost = m.host === myCid; break;
     case 'lobby': onLobby(m); break;
     case 'state': onState(m); break;
     case 'emoji': showBubble(m.cid, m.e); break;
@@ -188,6 +191,11 @@ function onStatus(kind, text) {
 // ---------------------------------------------------------------------------
 const isHost = () => !!lobby && lobby.host === myCid;
 const memberName = cid => lobby?.members.find(m => m.cid === cid)?.name || t('someone');
+// Se chi ospita esce, il ruolo passa al primo altro giocatore collegato (come fa il server);
+// se non c'è nessuno, la stanza si chiude.
+const onlineHost = () => !!session && !session.practice && isHost();
+const nextHost = () => (onlineHost() && lobby?.members.find(m => m.cid !== myCid && m.connected)) || null;
+const hostCloses = () => onlineHost() && !nextHost();
 const avatarOf = cid => lobby?.members.find(m => m.cid === cid)?.avatar || '';
 
 function onLobby(m) {
@@ -272,8 +280,14 @@ $('#lobby-players').addEventListener('click', e => {
 $('#btn-start').addEventListener('click', () => { unlock(); session?.send({ t: 'start' }); });
 $('#btn-lobby-leave').addEventListener('click', () => confirmLeave());
 $('#btn-share').addEventListener('click', async () => {
-  const url = `${location.origin}${location.pathname}?stanza=${session.code}`;
+  const native = window.Capacitor?.isNativePlatform?.();
+  const baseUrl = native ? WEB_BASE_URL : `${location.origin}${location.pathname}`;
+  const url = `${baseUrl.replace(/\/$/, '')}/?stanza=${session.code}`;
   const text = t('share.text', { code: session.code });
+  if (native) {
+    try { await Share.share({ title: 'Straccia Camicia', text, url, dialogTitle: t('share.title') }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
   if (navigator.share) {
     try { await navigator.share({ title: 'Straccia Camicia', text, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
@@ -775,7 +789,7 @@ function menuHTML() {
     <div class="toggle-row"><span>${t('menu.vibrate')}</span><button type="button" class="switch" role="switch" data-pref="vibrate" aria-checked="${prefs.vibrate}" aria-label="${t('menu.vibrate')}"></button></div>
     <div class="close-row" style="justify-content:space-between">
       <button class="btn link" type="button" data-open="rules">${t('home.how')}</button>
-      ${session ? `<button class="btn link danger" type="button" data-act="leave">${t(session.isHost && !session.practice ? 'menu.close' : 'menu.leave')}</button>` : ''}
+      ${session ? `<button class="btn link danger" type="button" data-act="leave">${t(hostCloses() ? 'menu.close' : nextHost() ? 'menu.handOver' : 'menu.leave')}</button>` : ''}
     </div>`;
 }
 
@@ -900,10 +914,11 @@ $('#sheet').addEventListener('click', e => {
 
 function confirmLeave() {
   if (!session) return show('home');
-  const hostInGame = session.isHost && !session.practice && lobby && lobby.members.length > 1;
-  openSheet(`<h2>${t(hostInGame ? 'leave.titleHost' : 'leave.title')}</h2>
-    <p>${t(hostInGame ? 'leave.textHost' : 'leave.text')}</p>
-    <div class="end-actions"><button class="btn primary" type="button" id="btn-really-leave">${t(hostInGame ? 'leave.btnHost' : 'leave.btn')}</button>
+  const next = nextHost();
+  const kind = next ? 'HandOver' : hostCloses() ? 'Host' : '';
+  openSheet(`<h2>${t('leave.title' + kind)}</h2>
+    <p>${t('leave.text' + kind, { host: esc(next?.name) })}</p>
+    <div class="end-actions"><button class="btn primary" type="button" id="btn-really-leave">${t('leave.btn' + kind)}</button>
     <button class="btn link" type="button" data-act="close">${t('leave.stay')}</button></div>`);
   $('#btn-really-leave').addEventListener('click', () => { closeSheet(); leave(); });
 }
@@ -916,6 +931,8 @@ async function requestWakeLock() {
 }
 function releaseWakeLock() { try { wakeLock?.release(); } catch {} wakeLock = null; }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && current() === 'game') requestWakeLock(); });
+// App nativa: al rientro il wake lock è stato rilasciato dal sistema, lo riprendo.
+onAppResume(() => { if (current() === 'game') { wakeLock = null; requestWakeLock(); } });
 window.addEventListener('beforeunload', e => {
   if (session?.isHost && !session.practice && lobby?.members.length > 1) { e.preventDefault(); e.returnValue = ''; }
 });

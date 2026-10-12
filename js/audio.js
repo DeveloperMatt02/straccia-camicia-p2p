@@ -1,4 +1,8 @@
 // Suoni sintetizzati al volo (nessun file da scaricare) e vibrazione.
+import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
+
+const isNative = typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.();
+
 let ctx = null;
 let enabled = true, vibrateOn = true;
 
@@ -51,6 +55,20 @@ function tone({ freq, dur = 0.12, gain = 0.18, type = 'triangle', delay = 0, sli
   o.start(t); o.stop(t + dur + 0.02);
 }
 
+// Nell'app Android navigator.vibrate può essere ignorato: uso gli aptici nativi.
+function nativeVibe(name) {
+  if (!vibrateOn || !isNative) return false;
+  try {
+    if (name === 'card' || name === 'turn') Haptics.impact({ style: ImpactStyle.Light });
+    else if (name === 'pay' || name === 'collect') Haptics.impact({ style: ImpactStyle.Medium });
+    else if (name === 'slap') Haptics.impact({ style: ImpactStyle.Heavy });
+    else if (name === 'wrong') Haptics.notification({ type: NotificationType.Error });
+    else if (name === 'win') Haptics.notification({ type: NotificationType.Success });
+    else if (name === 'lose') Haptics.vibrate({ duration: 200 });
+    return true;
+  } catch { return false; }
+}
+
 function vib(p) { if (vibrateOn && navigator.vibrate) try { navigator.vibrate(p); } catch {} }
 
 const SOUNDS = {
@@ -70,5 +88,5 @@ const VIBES = { card: 12, pay: [20, 40, 20], collect: 40, slap: 70, wrong: [60, 
 
 export function sfx(name) {
   if (enabled && ctx && ctx.state === 'running' && SOUNDS[name]) try { SOUNDS[name](); } catch {}
-  if (VIBES[name] != null) vib(VIBES[name]);
+  if (!nativeVibe(name) && VIBES[name] != null) vib(VIBES[name]);
 }

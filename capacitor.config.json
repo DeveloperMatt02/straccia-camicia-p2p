@@ -1,0 +1,8 @@
+{
+  "appId": "it.stracciacamicia.app",
+  "appName": "Straccia Camicia",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}

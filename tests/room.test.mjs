@@ -1,6 +1,6 @@
 // Test della stanza con orologio finto: node tests/room.test.mjs
 import assert from 'node:assert/strict';
-import { Room } from '../js/room.js';
+import { Room, HOST_TIMEOUT_MS } from '../js/room.js';
 import { totalCards } from '../js/engine.js';
 
 let passed = 0;
@@ -33,11 +33,11 @@ function fakeClock() {
   };
 }
 
-function setup(n = 3, seed = 1) {
+function setup(n = 3, seed = 1, opts = {}) {
   const clock = fakeClock();
   const inbox = {};
   const room = new Room({
-    hostCid: 'c0', seed, timers: clock.timers, now: clock.now,
+    hostCid: 'c0', seed, timers: clock.timers, now: clock.now, ...opts,
     send: (cid, m) => (inbox[cid] ||= []).push(m),
     broadcast: m => { for (const c of room.order) (inbox[c] ||= []).push(m); },
   });
@@ -227,6 +227,114 @@ await test('chi si ricollega riprende il suo posto', async () => {
   assert.equal(room.members.get('c2').connected, true);
   assert.equal(room.members.get('c2').name, 'G2');
   assert.equal(room.order.length, 3);
+});
+
+await test('riassegnazione host al primo membro connesso dopo 60 s di assenza dell\'host', async () => {
+  const { room, clock, inbox } = setup(3, 1, { hostLocal: false });
+  const alive = () => { for (const c of ['c1', 'c2']) room.handle(c, { t: 'pong' }); };
+  room.setConnected('c0', false);
+  await clock.advance(HOST_TIMEOUT_MS - 1000);
+  alive(); room.tick();
+  assert.equal(room.hostCid, 'c0', 'prima dei 60 s l\'host resta lui');
+  await clock.advance(1500);
+  alive(); room.tick();
+  assert.equal(room.hostCid, 'c1');
+  assert.equal(room.lobbyView().host, 'c1');
+  assert.equal(last(inbox, 'c2', 'hostChanged').host, 'c1');
+  // Il nuovo host comanda, il vecchio (tornato) no.
+  room.handle('c0', { t: 'hello', name: 'G0' });
+  room.handle('c0', { t: 'settings', settings: { decks: 2 } });
+  assert.equal(room.settings.decks, 1);
+  room.handle('c1', { t: 'settings', settings: { decks: 2 } });
+  assert.equal(room.settings.decks, 2);
+});
+
+await test('host assente ma nessun altro collegato, o stanza sul telefono dell\'host: il ruolo resta', async () => {
+  {
+    const { room, clock } = setup(2, 1, { hostLocal: false });
+    room.setConnected('c0', false); room.setConnected('c1', false);
+    assert.equal(room.hostTimeoutAt(), 0);
+    await clock.advance(2 * HOST_TIMEOUT_MS);
+    room.checkHostTimeout();
+    assert.equal(room.hostCid, 'c0');
+  }
+  {
+    const { room, clock } = setup(2);
+    room.setConnected('c0', false);
+    await clock.advance(2 * HOST_TIMEOUT_MS);
+    room.handle('c1', { t: 'pong' }); room.tick();
+    assert.equal(room.hostCid, 'c0');
+  }
+});
+
+await test('serializzazione e deserializzazione della stanza', async () => {
+  const { room, clock } = setup(3, 5);
+  room.handle('c0', { t: 'settings', settings: { timer: 6 } });
+  room.handle('c0', { t: 'start' });
+  await clock.advance(2000);
+  const g = room.game;
+  for (let k = 0; k < 7; k++) { room.handle(room.seats[g.turn], { t: 'play' }); await clock.advance(1200); }
+  g.pile.push({ id: 'x1', s: 'C', r: 3 }, { id: 'x2', s: 'D', r: 3 });
+  room.handle('c2', { t: 'slap', round: g.round, len: g.pile.length, rt: 200 });
+  await clock.advance(300);
+  room.handle(room.seats[g.turn], { t: 'play' });
+  await clock.advance(10);
+  room.scores.c1 = 2;
+  // Come nello storage del server: solo dati semplici.
+  const snapshot = JSON.parse(JSON.stringify(room.serialize()));
+  room.clearTurnTimer(); room.clearPendingTimer(); // la vecchia istanza "muore"
+
+  const inbox2 = {};
+  const restored = Room.deserialize(snapshot, {
+    timers: clock.timers, now: clock.now,
+    send: (cid, m) => (inbox2[cid] ||= []).push(m),
+    broadcast: m => { for (const c of restored.order) (inbox2[c] ||= []).push(m); },
+  });
+  const r = restored.game;
+  assert.notEqual(r, g);
+  assert.deepEqual(r.pile, g.pile, 'mazzetto comune');
+  assert.deepEqual(r.under, g.under);
+  assert.deepEqual(r.players.map(p => p.hand), g.players.map(p => p.hand), 'mani dei giocatori');
+  assert.equal(r.turn, g.turn, 'turno corrente');
+  assert.equal(r.plays, g.plays);
+  assert.deepEqual(restored.scores, room.scores, 'punteggi');
+  assert.deepEqual(restored.seats, room.seats);
+  assert.deepEqual(restored.settings, room.settings);
+  assert.deepEqual(restored.lobbyView(), room.lobbyView());
+  assert.ok(snapshot.turnDeadline > 0);
+  assert.equal(restored.turnDeadline, snapshot.turnDeadline);
+
+  // La partita continua sulla nuova istanza, timer del turno compreso.
+  const plays = r.plays;
+  await clock.advance(8000);
+  assert.ok(r.plays > plays, 'allo scadere del timer la carta parte da sola anche dopo il ripristino');
+  assert.equal(g.plays, plays, 'la vecchia istanza è ferma');
+  await clock.advance(2000);
+  const before = r.plays;
+  restored.handle(restored.seats[r.turn], { t: 'play' });
+  assert.equal(r.plays, before + 1);
+});
+
+await test('ripristino durante una presa in sospeso: la presa arriva comunque', async () => {
+  const { room, clock } = setup(2);
+  room.handle('c0', { t: 'start' });
+  await clock.advance(2000);
+  const g = room.game;
+  const C = (r, s) => ({ id: s + r, s, r });
+  const a = g.turn, b = 1 - a;
+  g.players[a].hand = [C(1, 'C'), C(9, 'C')];
+  g.players[b].hand = [C(5, 'D'), C(6, 'D')];
+  room.handle(room.seats[a], { t: 'play' }); await clock.advance(10);
+  room.handle(room.seats[b], { t: 'play' }); await clock.advance(10);
+  assert.ok(g.pending);
+  const snap = room.serialize();
+  room.clearPendingTimer();
+  const restored = Room.deserialize(snap, { timers: clock.timers, now: clock.now, send() {}, broadcast() {} });
+  assert.ok(restored.nextDeadline() >= snap.lockUntil, 'c\'è una scadenza per il server');
+  await clock.advance(1200);
+  assert.equal(restored.game.pending, null);
+  assert.equal(restored.game.players[a].hand.length, 1 + 2);
+  assert.equal(restored.game.turn, a);
 });
 
 console.log(`\n${passed} test superati`);

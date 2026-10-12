@@ -5,6 +5,7 @@
 // session.send(msg) e onMessage(msg).
 import { Room } from './room.js';
 import { SERVER_URL } from './config.js';
+import { App } from '@capacitor/app';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 export function randomCode(n = 4) {
@@ -35,11 +36,30 @@ function netError(type) { const e = new Error(errorCode(type)); e.code = errorCo
 
 /** Indirizzo WebSocket della stanza: lo stesso sito che serve il gioco, salvo SERVER_URL. */
 export function roomUrl(code, params, loc = globalThis.location) {
-  const base = SERVER_URL || `${loc.protocol === 'https:' ? 'wss:' : 'ws:'}//${loc.host}`;
+  let base = SERVER_URL || `${loc.protocol === 'https:' ? 'wss:' : 'ws:'}//${loc.host}`;
+  if (base.startsWith('http://')) base = 'ws://' + base.slice(7);
+  else if (base.startsWith('https://')) base = 'wss://' + base.slice(8);
   return `${base.replace(/\/$/, '')}/ws/${code}?${new URLSearchParams(params)}`;
 }
 
-const SILENCE_MS = 7000;   // il server manda un ping ogni 2 s: oltre 7 s di silenzio la linea è caduta
+// Ritorno in primo piano dell'app nativa (su browser non fa nulla: c'è visibilitychange).
+// Un solo listener Capacitor, a cui si agganciano più funzioni (rete, schermo acceso...).
+const resumeFns = new Set();
+let resumeHandle = null;
+export function onAppResume(fn) {
+  if (!globalThis.Capacitor?.isNativePlatform?.()) return () => {};
+  resumeFns.add(fn);
+  if (!resumeHandle) {
+    resumeHandle = Promise.resolve(App.addListener('appStateChange', (state) => {
+      if (state?.isActive === true) for (const f of [...resumeFns]) try { f(); } catch {}
+    })).catch(() => {});
+  }
+  return () => resumeFns.delete(fn);
+}
+
+const SILENCE_MS = 7000;   // mandiamo un ping ogni 1,5 s: oltre 7 s di silenzio la linea è caduta
+const STALE_ON_RESUME_MS = 4000; // il server risponde ogni 1,5 s: dopo il rientro, 4 s di silenzio = canale morto
+const PING = JSON.stringify({ t: 'ping' }); // sul server risponde l'edge senza svegliare la stanza
 const MAX_TRIES = 40;      // circa 2 minuti di tentativi, poi ci si arrende
 export const retryDelay = (n) => Math.min(5000, 300 * 2 ** n);
 
@@ -74,6 +94,7 @@ export function connectRoom({ code, name, avatar = '', create = false, onMessage
       closed = true;
       timers.clearInterval(watch); timers.clearTimeout(retryTimer);
       doc?.removeEventListener?.('visibilitychange', onVisible);
+      offResume();
     }
 
     function open() {
@@ -92,6 +113,7 @@ export function connectRoom({ code, name, avatar = '', create = false, onMessage
         let m; try { m = JSON.parse(e.data); } catch { return; }
         if (!m || typeof m !== 'object') return;
         if (m.t === 'ping') { session.send({ t: 'pong' }); return; }
+        if (m.t === 'pong') return;
         if (m.t === 'closed') { finish(); onStatus?.('closed'); return; }
         if (m.t === 'error' && ['taken', 'notfound', 'full', 'generic'].includes(m.code) && !settled) {
           finish(); ws = null; try { s.close(); } catch {}
@@ -128,11 +150,23 @@ export function connectRoom({ code, name, avatar = '', create = false, onMessage
     }
     doc?.addEventListener?.('visibilitychange', onVisible);
 
-    // Il server tace troppo a lungo (rete caduta senza avviso): chiudo e riprovo.
-    const watch = timers.setInterval(() => {
-      if (settled && !closed && ws && ws.readyState === 1 && now() - lastHeard > SILENCE_MS) {
+    // App nativa riportata in primo piano: canale chiuso o muto → ricollego subito.
+    function onResume() {
+      if (closed || !settled) return;
+      if (!ws) { if (retrying) { timers.clearTimeout(retryTimer); open(); } return; }
+      if (ws.readyState === 1 && now() - lastHeard > STALE_ON_RESUME_MS) {
         const s = ws; try { s.close(); } catch {} lost(s);
-      }
+        if (!closed && !ws) { timers.clearTimeout(retryTimer); open(); }
+      } else if (ws.readyState > 1) { const s = ws; lost(s); if (!closed && !ws) { timers.clearTimeout(retryTimer); open(); } }
+    }
+    const offResume = onAppResume(onResume);
+
+    // Ping regolari (il server risponde pong); se tace troppo a lungo (rete caduta
+    // senza avviso) chiudo e riprovo.
+    const watch = timers.setInterval(() => {
+      if (!settled || closed || !ws || ws.readyState !== 1) return;
+      if (now() - lastHeard > SILENCE_MS) { const s = ws; try { s.close(); } catch {} lost(s); return; }
+      try { ws.send(PING); } catch {}
     }, 1500);
 
     open();

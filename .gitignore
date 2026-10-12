@@ -21,3 +21,13 @@ dist/
 
 # Cloudflare (file locali di wrangler)
 .wrangler/
+
+# Android (Capacitor)
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+android/*.iml
+android/app/*.iml
+android/local.properties
+android/captures/

@@ -9,6 +9,8 @@ const COLLECT_PAUSE = 1100;                    // ms di pausa dopo una presa
 export const REVEAL_PAUSE = 1000;              // ms in cui resta visibile l'ultima carta prima della presa
 const DISCONNECTED_AUTOPLAY = 1300;            // ms prima di giocare al posto di chi è disconnesso
 const DEFAULT_SETTINGS = { slap: true, timer: 0, decks: 1, penitence: true };
+export const HOST_TIMEOUT_MS = 60000;          // host scollegato da più di così: passa il ruolo
+const DEADLINE_GRACE = 1000;                   // margine della rete di sicurezza sulle scadenze
 
 // Avatar: '' = iniziale del nome, 'svg:<nome>' = disegno, 'emoji:<emoji>'.
 // La stanza controlla solo la forma: ogni schermo sa come disegnarlo.
@@ -29,7 +31,7 @@ export class Room {
     this.t = timers;
     this.now = now;
     this.rng = seed != null ? makeRng(seed) : Math.random;
-    this.members = new Map();       // cid → { cid, name, connected, joinedAt }
+    this.members = new Map();       // cid → { cid, name, connected, lastSeen, offlineSince, joinedAt }
     this.order = [];                // cid in ordine di posto
     this.settings = { ...DEFAULT_SETTINGS };
     this.scores = {};               // cid → partite vinte
@@ -134,7 +136,7 @@ export class Room {
     const m = this.members.get(cid);
     if (!m || m.connected === on) return;
     m.connected = on;
-    if (on) m.lastSeen = this.now();
+    if (on) { m.lastSeen = this.now(); delete m.offlineSince; } else m.offlineSince = this.now();
     this.pushLobby();
     if (this.game) { this.broadcastState([]); this.scheduleTurn(); }
   }
@@ -270,11 +272,36 @@ export class Room {
     else if (this.settings.timer > 0) delay = wait + this.settings.timer * 1000;
     if (delay == null) return;
     this.turnDeadline = this.now() + delay;
-    const turnAt = g.plays;
+    this.armTurn();
+  }
+
+  armTurn() {
+    const g = this.game, cid = this.seats[g.turn], turnAt = g.plays;
     this.turnTimer = this.t.setTimeout(() => {
       this.turnTimer = null;
       if (this.game === g && g.phase === 'playing' && g.plays === turnAt) this.onPlay(cid, true);
-    }, delay);
+    }, Math.max(0, this.turnDeadline - this.now()));
+  }
+
+  // Dopo un ripristino da snapshot: riarmo i timer della partita con il tempo che restava
+  // (o subito, se la scadenza è già passata mentre la stanza dormiva).
+  resumeTimers() {
+    const g = this.game;
+    if (!g || g.phase !== 'playing') return;
+    if (g.pending && !this.pendingTimer) {
+      this.pendingTimer = this.t.setTimeout(() => this.onPendingDue(g), Math.max(0, this.lockUntil - this.now()));
+    }
+    if (this.turnDeadline && !this.turnTimer && !g.pending) this.armTurn();
+  }
+
+  // Rete di sicurezza per chi ospita la stanza (allarme del server): se i timer in
+  // memoria vanno persi (riavvio), poco dopo la scadenza si riparte da resumeTimers().
+  // 0 = la partita non ha niente da fare da sola.
+  nextDeadline() {
+    const g = this.game;
+    if (!g || g.phase !== 'playing') return 0;
+    const due = g.pending ? this.lockUntil : this.turnDeadline;
+    return due ? Math.max(due, this.now()) + DEADLINE_GRACE : 0;
   }
 
   onEmoji(cid, { e }) {
@@ -336,6 +363,64 @@ export class Room {
       if (this.hostLocal && m.cid === this.hostCid) continue;
       if (m.connected && t - (m.lastSeen || 0) > 7000) this.setConnected(m.cid, false);
     }
+    this.checkHostTimeout();
     this.broadcastRaw({ t: 'ping' });
+  }
+
+  // Quando l'host può perdere il ruolo (0 = non può: è collegato o non c'è a chi passarlo).
+  hostTimeoutAt() {
+    if (this.hostLocal) return 0;
+    const host = this.members.get(this.hostCid);
+    if (host?.connected) return 0;
+    if (!this.order.some(c => c !== this.hostCid && this.members.get(c)?.connected)) return 0;
+    return (host?.offlineSince ?? host?.lastSeen ?? 0) + HOST_TIMEOUT_MS;
+  }
+
+  // L'host è sparito da più di un minuto: il ruolo passa al primo giocatore collegato.
+  checkHostTimeout() {
+    const at = this.hostTimeoutAt();
+    if (!at || this.now() < at) return;
+    const next = this.order.find(c => c !== this.hostCid && this.members.get(c)?.connected);
+    this.changeHost(next);
+  }
+
+  changeHost(cid) {
+    if (!cid || cid === this.hostCid) return;
+    this.hostCid = cid;
+    this.pushLobby();
+    this.broadcastRaw({ t: 'hostChanged', host: cid });
+  }
+
+  // ---------- snapshot ----------
+  // Stato completo della stanza, in forma di dati semplici (per lo storage del server).
+  serialize() {
+    return {
+      hostCid: this.hostCid,
+      hostLocal: this.hostLocal,
+      order: [...this.order],
+      members: [...this.members.entries()].map(([c, m]) => [c, { ...m }]),
+      settings: { ...this.settings },
+      scores: { ...this.scores },
+      seats: [...this.seats],
+      gamesPlayed: this.gamesPlayed,
+      lockUntil: this.lockUntil,
+      turnDeadline: this.turnDeadline,
+      game: this.game ? structuredClone(this.game) : null,
+    };
+  }
+
+  static deserialize(data, { send, broadcast, timers = globalThis, now = () => Date.now(), seed } = {}) {
+    const r = new Room({ hostCid: data.hostCid, hostLocal: data.hostLocal, send, broadcast, timers, now, seed });
+    r.order = [...data.order];
+    r.members = new Map(data.members.map(([c, m]) => [c, { ...m }]));
+    r.settings = { ...DEFAULT_SETTINGS, ...data.settings };
+    r.scores = { ...data.scores };
+    r.seats = [...data.seats];
+    r.gamesPlayed = data.gamesPlayed;
+    r.lockUntil = data.lockUntil;
+    r.turnDeadline = data.turnDeadline;
+    r.game = data.game ? structuredClone(data.game) : null;
+    r.resumeTimers();
+    return r;
   }
 }
