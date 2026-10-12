@@ -170,6 +170,7 @@ const it = {
   'leave.btnHandOver': 'Lascia la stanza',
   'leave.stay': 'Resta',
   'someone': 'Qualcuno',
+  'link.busy': 'Sei già in una stanza: esci prima di entrare in {code}.',
   // regole
   'rules.title': 'Come si gioca',
   'rules.intro': 'Si gioca con il mazzo italiano da 40 carte, da 2 a 6 giocatori. Le carte vengono divise coperte: nessuno guarda il proprio mazzetto.',
@@ -381,6 +382,7 @@ const en = {
   'leave.btnHandOver': 'Leave the room',
   'leave.stay': 'Stay',
   'someone': 'Someone',
+  'link.busy': 'You\'re already in a room: leave it before joining {code}.',
   'rules.title': 'How to play',
   'rules.intro': 'It\'s played with the 40-card Italian deck, 2 to 6 players. The cards are dealt face down: nobody looks at their own pile.',
   'rules.steps': [

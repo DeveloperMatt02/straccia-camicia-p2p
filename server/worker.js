@@ -6,8 +6,18 @@ import { RoomHub, cleanCid } from './hub.js';
 const PING = JSON.stringify({ t: 'ping' }); // deve coincidere con quello che manda js/net.js
 const PONG = JSON.stringify({ t: 'pong' });
 
-// Android App Links: da riempire con package e impronta SHA-256 della firma dell'APK.
-const ASSET_LINKS = [];
+// Android App Links: i link https del sito aprono l'app. Impronta SHA-256 della firma
+// dell'APK (per ora quella di debug: con la firma di rilascio va aggiunta anche quella).
+const ASSET_LINKS = [{
+  relation: ['delegate_permission/common.handle_all_urls'],
+  target: {
+    namespace: 'android_app',
+    package_name: 'it.stracciacamicia.app',
+    sha256_cert_fingerprints: [
+      'FF:74:D3:9D:22:D7:9F:B4:03:B5:8C:1C:6B:4E:A2:27:D1:1B:FD:72:25:08:F8:34:53:53:0F:FA:73:0C:D6:42',
+    ],
+  },
+}];
 
 // La stanza usa la WebSocket Hibernation API: quando nessuno gioca il Durable Object
 // può essere tolto dalla memoria (niente costo a tempo) e i WebSocket restano aperti

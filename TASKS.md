@@ -53,7 +53,7 @@ Comandi: `npm run dev` · `npm test` · `npm run build && STRACCIA_TEST=1 npx vi
    - `npm i @capacitor/core @capacitor/android` + `-D @capacitor/cli`; `npx cap init` (appId es. `it.stracciacamicia.app`, `webDir: dist`); `npx cap add android`.
    - Build con `VITE_SERVER_URL=wss://<host>.workers.dev` (le stanze non sono sulla stessa origine in app); verificare che `js/net.js` costruisca `${SERVER_URL}/ws/<CODE>?cid=…`.
    - Plugin: `@capacitor/preferences` (persistenza `sc-prefs`, con fallback localStorage su web), `@capacitor/haptics` (vibrazione), `@capacitor/share` (link invito), `@capacitor/app` (resume → ricollegamento immediato), keep-awake in partita.
-   - Link invito: per ora URL web; App Links Android (`assetlinks.json` servito dal Worker) come step successivo.
+   - ✅ App Links Android: intent-filter `autoVerify` su `straccia-camicia.matteotrossi002.workers.dev` in `AndroidManifest.xml`, dominio **verified** su dispositivo (`pm get-app-links`), il link apre l'app con il codice già nel riquadro "Entra" (`?stanza=CODE` o `/CODE`, ad app chiusa o aperta: `onInviteLink` in `js/net.js`). `ASSET_LINKS` in `server/worker.js` contiene l'impronta della firma **di debug**: con la firma di rilascio va aggiunta anche quella.
    - Output: APK debug firmato installabile in sideload (Android Studio su Fedora), icone/splash da `public/icon.svg`, `android/` versionato, `.gitignore` aggiornato; script `npm run android` (build + `cap sync`).
    - Accettazione: partita online tra APK e browser, modalità prova offline funzionante, preferenze persistenti dopo kill dell'app.
 

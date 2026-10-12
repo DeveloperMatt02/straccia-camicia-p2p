@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Straccia Camicia</string>
+    <string name="title_activity_main">Straccia Camicia</string>
+    <string name="package_name">it.stracciacamicia.app</string>
+    <string name="custom_url_scheme">it.stracciacamicia.app</string>
+</resources>

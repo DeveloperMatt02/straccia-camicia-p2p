@@ -34,12 +34,34 @@ const KNOWN = ['peer-unavailable', 'network', 'full'];
 export function errorCode(type) { return KNOWN.includes(type) ? type : 'generic'; }
 function netError(type) { const e = new Error(errorCode(type)); e.code = errorCode(type); return e; }
 
-/** Indirizzo WebSocket della stanza: lo stesso sito che serve il gioco, salvo SERVER_URL. */
-export function roomUrl(code, params, loc = globalThis.location) {
-  let base = SERVER_URL || `${loc.protocol === 'https:' ? 'wss:' : 'ws:'}//${loc.host}`;
+/**
+ * Indirizzo WebSocket della stanza: SERVER_URL se impostato (app nativa, server
+ * separato), altrimenti lo stesso sito che serve il gioco. http(s) diventa ws(s);
+ * un indirizzo senza schema è sicuro (wss).
+ */
+export function roomUrl(code, params, loc = globalThis.location, server = SERVER_URL) {
+  let base = server || `${loc.protocol === 'https:' ? 'wss:' : 'ws:'}//${loc.host}`;
   if (base.startsWith('http://')) base = 'ws://' + base.slice(7);
   else if (base.startsWith('https://')) base = 'wss://' + base.slice(8);
+  else if (!/^wss?:\/\//.test(base)) base = 'wss://' + base;
   return `${base.replace(/\/$/, '')}/ws/${code}?${new URLSearchParams(params)}`;
+}
+
+/** Codice stanza da un link d'invito: …/?stanza=KMRT oppure …/KMRT. '' se non c'è. */
+export function inviteCode(url) {
+  let u; try { u = new URL(url); } catch { return ''; }
+  const fromQuery = normalizeCode(u.searchParams.get('stanza'));
+  if (fromQuery.length === 4) return fromQuery;
+  const m = u.pathname.match(/^\/([A-Za-z]{4})\/?$/);
+  return m ? m[1].toUpperCase() : '';
+}
+
+// App nativa aperta da un link d'invito (App Links): all'avvio e ad app già aperta.
+export function onInviteLink(fn) {
+  if (!globalThis.Capacitor?.isNativePlatform?.()) return;
+  const got = (url) => { const code = inviteCode(url); if (code) fn(code); };
+  Promise.resolve(App.getLaunchUrl()).then(r => r?.url && got(r.url)).catch(() => {});
+  Promise.resolve(App.addListener('appUrlOpen', e => got(e?.url))).catch(() => {});
 }
 
 // Ritorno in primo piano dell'app nativa (su browser non fa nulla: c'è visibilitychange).

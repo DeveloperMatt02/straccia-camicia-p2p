@@ -1,6 +1,6 @@
 // Interfaccia di Straccia Camicia: schermate, tavolo, animazioni e comandi.
 import { installSprite, cardHTML, backHTML, backSVG, preloadDeck, STYLES } from './cards.js';
-import { createHost, joinRoom, createPractice, normalizeCode, onAppResume } from './net.js';
+import { createHost, joinRoom, createPractice, normalizeCode, onAppResume, onInviteLink } from './net.js';
 import { loadPrefs, savePrefs as persistPrefs } from './storage.js';
 import { WEB_BASE_URL } from './config.js';
 import { Share } from '@capacitor/share';
@@ -983,9 +983,21 @@ function init() {
     if (!$('#join-box').hidden) doJoin($('#in-code').value); else doCreate();
   });
 
+  // Link d'invito aperto nell'app: codice pronto nel riquadro "Entra", come sul sito.
+  let started = false, linkCode = '';
+  const openInvite = c => {
+    if (session) { if (session.code !== c) toast(t('link.busy', { code: c })); return; }
+    show('home');
+    $('#in-code').value = c;
+    openJoin(true);
+  };
+  onInviteLink(c => { if (started) openInvite(c); else linkCode = c; });
+
   renderAvatarBtn();
   const start = () => {
+    started = true;
     show('home');
+    if (linkCode) openInvite(linkCode);
     if (code) {
       $('#in-code').value = code;
       openJoin(true);

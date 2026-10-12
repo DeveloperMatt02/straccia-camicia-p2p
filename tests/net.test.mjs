@@ -43,6 +43,29 @@ await test('indirizzo della stanza: stesso sito, wss in https', () => {
   assert.equal(net.roomUrl('KMRT', { cid: 'abc' }, { protocol: 'http:', host: 'localhost:5173' }), 'ws://localhost:5173/ws/KMRT?cid=abc');
 });
 
+await test('codice stanza dai link d\'invito', () => {
+  const site = 'https://straccia-camicia.matteotrossi002.workers.dev';
+  assert.equal(net.inviteCode(`${site}/?stanza=kmrt`), 'KMRT');
+  assert.equal(net.inviteCode(`${site}/ABCD`), 'ABCD');
+  assert.equal(net.inviteCode(`${site}/abcd/`), 'ABCD');
+  assert.equal(net.inviteCode(`${site}/`), '');
+  assert.equal(net.inviteCode(`${site}/carte/dorso.webp`), '');
+  assert.equal(net.inviteCode('non è un indirizzo'), '');
+});
+
+await test('app nativa: le stanze sono sul sito pubblico, non su localhost', async () => {
+  const { pickServerUrl } = await import('../js/config.js');
+  const web = 'https://straccia.example.workers.dev';
+  const native = pickServerUrl({ native: true, webUrl: web });
+  assert.equal(native, web);
+  assert.equal(pickServerUrl({ native: false, webUrl: web }), '', 'nel browser: stesso sito');
+  assert.equal(pickServerUrl({ native: true, serverUrl: 'wss://altro.example', webUrl: web }), 'wss://altro.example');
+  const webview = { protocol: 'https:', host: 'localhost' };
+  assert.equal(net.roomUrl('KMRT', { cid: 'abc' }, webview, native), 'wss://straccia.example.workers.dev/ws/KMRT?cid=abc');
+  assert.equal(net.roomUrl('KMRT', { cid: 'abc' }, webview, 'http://192.168.1.5:5173/'), 'ws://192.168.1.5:5173/ws/KMRT?cid=abc');
+  assert.equal(net.roomUrl('KMRT', { cid: 'abc' }, webview, 'straccia.example.workers.dev'), 'wss://straccia.example.workers.dev/ws/KMRT?cid=abc');
+});
+
 await test('crea una stanza, un altro entra; codice sbagliato: stanza non trovata', async () => {
   const clock = fakeClock(); const { FakeWS } = fakeNet(clock);
   const got = [];
