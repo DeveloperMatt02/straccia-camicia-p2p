@@ -3,6 +3,9 @@
 // (es. KMRT) dove si collegano i telefoni dei giocatori via WebSocket.
 import { RoomHub } from './hub.js';
 
+// Android App Links: da riempire con package e impronta SHA-256 della firma dell'APK.
+const ASSET_LINKS = [];
+
 export class RoomDO {
   constructor(state, env) {
     this.state = state;
@@ -42,6 +45,11 @@ export default {
     const url = new URL(request.url);
     const m = url.pathname.match(/^\/ws\/([A-Z]{4})$/);
     if (m) return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(request);
+    if (url.pathname === '/.well-known/assetlinks.json') {
+      return new Response(JSON.stringify(ASSET_LINKS), {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
     return env.ASSETS.fetch(request);
   },
 };

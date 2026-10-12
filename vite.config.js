@@ -12,7 +12,7 @@ export default defineConfig({
   plugins: [localRooms({ testHooks: process.env.STRACCIA_TEST === '1' })],
   build: {
     outDir: 'dist',
-    target: 'es2020',
+    target: 'es2022',
   },
   server: {
     host: true, // raggiungibile anche dal telefono sulla stessa rete Wi-Fi

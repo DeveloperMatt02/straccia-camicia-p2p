@@ -1,6 +1,9 @@
 // Interfaccia di Straccia Camicia: schermate, tavolo, animazioni e comandi.
 import { installSprite, cardHTML, backHTML, backSVG, preloadDeck, STYLES } from './cards.js';
 import { createHost, joinRoom, createPractice, normalizeCode } from './net.js';
+import { loadPrefs, savePrefs as persistPrefs } from './storage.js';
+import { WEB_BASE_URL } from './config.js';
+import { Share } from '@capacitor/share';
 import { sfx, unlock, setSound, setVibrate } from './audio.js';
 import { payValue } from './engine.js';
 import { t, nCards, cardLabel, setLang, getLang, detectLang, applyStatic, LANGS } from './i18n.js';
@@ -18,12 +21,11 @@ const av = (name, avatar, opts = {}) => avatarHTML({ name, avatar, hue: hueOf(na
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------------------------------------------------------------------------
-// Preferenze locali (restano nel browser: localStorage 'sc-prefs')
+// Preferenze locali (browser: localStorage 'sc-prefs'; app: Capacitor Preferences, vedi storage.js)
 // setup = la schermata di benvenuto è già stata completata.
 // ---------------------------------------------------------------------------
-const prefs = Object.assign({ name: '', style: 'napoletano', avatar: '', sound: true, vibrate: true, lang: null, setup: false },
-  (() => { try { return JSON.parse(localStorage.getItem('sc-prefs') || '{}'); } catch { return {}; } })());
-function savePrefs() { try { localStorage.setItem('sc-prefs', JSON.stringify(prefs)); } catch {} }
+const prefs = await loadPrefs({ name: '', style: 'napoletano', avatar: '', sound: true, vibrate: true, lang: null, setup: false });
+function savePrefs() { persistPrefs(prefs); }
 setSound(prefs.sound); setVibrate(prefs.vibrate);
 setLang(detectLang(prefs.lang));
 const card = (c, style = prefs.style) => cardHTML(c, style, n => t('pay', { n }));
@@ -272,8 +274,14 @@ $('#lobby-players').addEventListener('click', e => {
 $('#btn-start').addEventListener('click', () => { unlock(); session?.send({ t: 'start' }); });
 $('#btn-lobby-leave').addEventListener('click', () => confirmLeave());
 $('#btn-share').addEventListener('click', async () => {
-  const url = `${location.origin}${location.pathname}?stanza=${session.code}`;
+  const native = window.Capacitor?.isNativePlatform?.();
+  const baseUrl = native ? WEB_BASE_URL : `${location.origin}${location.pathname}`;
+  const url = `${baseUrl.replace(/\/$/, '')}/?stanza=${session.code}`;
   const text = t('share.text', { code: session.code });
+  if (native) {
+    try { await Share.share({ title: 'Straccia Camicia', text, url, dialogTitle: t('share.title') }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
   if (navigator.share) {
     try { await navigator.share({ title: 'Straccia Camicia', text, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }

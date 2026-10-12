@@ -11,7 +11,10 @@
     "preview": "vite preview",
     "deploy": "vite build && wrangler deploy",
     "test": "node tests/engine.test.mjs && node tests/room.test.mjs && node tests/hub.test.mjs && node tests/net.test.mjs",
-    "test:e2e": "python3 tests/e2e_multi.py"
+    "test:e2e": "python3 tests/e2e_multi.py",
+    "cap:sync": "cap sync",
+    "android:build": "vite build && cap sync android",
+    "android:open": "cap open android"
   },
   "keywords": [
     "card-game",
@@ -22,11 +25,18 @@
     "cloudflare"
   ],
   "devDependencies": {
+    "@capacitor/cli": "^8.5.3",
     "vite": "^8.3.4",
     "wrangler": "^4.149.0",
     "ws": "^8.22.0"
   },
   "dependencies": {
+    "@capacitor/android": "^8.5.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.5.3",
+    "@capacitor/haptics": "^8.0.2",
+    "@capacitor/preferences": "^8.0.1",
+    "@capacitor/share": "^8.0.3",
     "@fontsource-variable/archivo": "^5.3.0",
     "@fontsource-variable/bodoni-moda": "^5.3.0"
   },

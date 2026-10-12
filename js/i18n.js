@@ -72,6 +72,7 @@ const it = {
   'decks.3': ['Super', '120 carte'],
   'share.text': 'Giochiamo a Straccia Camicia! Entra nella stanza {code}',
   'share.copied': 'Link copiato: incollalo nella chat con gli amici.',
+  'share.title': 'Invita gli amici',
   // tavolo
   'card': 'carta', 'cards': 'carte',
   'and': ' e ',
@@ -281,6 +282,7 @@ const en = {
   'decks.3': ['Super', '120 cards'],
   'share.text': 'Let\'s play Straccia Camicia! Join room {code}',
   'share.copied': 'Link copied: paste it in the chat with your friends.',
+  'share.title': 'Invite your friends',
   'card': 'card', 'cards': 'cards',
   'and': ' and ',
   'you.obj': 'you',
