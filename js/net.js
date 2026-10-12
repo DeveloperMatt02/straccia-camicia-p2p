@@ -5,6 +5,7 @@
 // session.send(msg) e onMessage(msg).
 import { Room } from './room.js';
 import { SERVER_URL } from './config.js';
+import { App } from '@capacitor/app';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 export function randomCode(n = 4) {
@@ -41,7 +42,23 @@ export function roomUrl(code, params, loc = globalThis.location) {
   return `${base.replace(/\/$/, '')}/ws/${code}?${new URLSearchParams(params)}`;
 }
 
+// Ritorno in primo piano dell'app nativa (su browser non fa nulla: c'è visibilitychange).
+// Un solo listener Capacitor, a cui si agganciano più funzioni (rete, schermo acceso...).
+const resumeFns = new Set();
+let resumeHandle = null;
+export function onAppResume(fn) {
+  if (!globalThis.Capacitor?.isNativePlatform?.()) return () => {};
+  resumeFns.add(fn);
+  if (!resumeHandle) {
+    resumeHandle = Promise.resolve(App.addListener('appStateChange', (state) => {
+      if (state?.isActive === true) for (const f of [...resumeFns]) try { f(); } catch {}
+    })).catch(() => {});
+  }
+  return () => resumeFns.delete(fn);
+}
+
 const SILENCE_MS = 7000;   // il server manda un ping ogni 2 s: oltre 7 s di silenzio la linea è caduta
+const STALE_ON_RESUME_MS = 4000; // il server parla ogni 2 s: dopo il rientro, 4 s di silenzio = canale morto
 const MAX_TRIES = 40;      // circa 2 minuti di tentativi, poi ci si arrende
 export const retryDelay = (n) => Math.min(5000, 300 * 2 ** n);
 
@@ -76,6 +93,7 @@ export function connectRoom({ code, name, avatar = '', create = false, onMessage
       closed = true;
       timers.clearInterval(watch); timers.clearTimeout(retryTimer);
       doc?.removeEventListener?.('visibilitychange', onVisible);
+      offResume();
     }
 
     function open() {
@@ -129,6 +147,17 @@ export function connectRoom({ code, name, avatar = '', create = false, onMessage
       if (retrying) { timers.clearTimeout(retryTimer); open(); }
     }
     doc?.addEventListener?.('visibilitychange', onVisible);
+
+    // App nativa riportata in primo piano: canale chiuso o muto → ricollego subito.
+    function onResume() {
+      if (closed || !settled) return;
+      if (!ws) { if (retrying) { timers.clearTimeout(retryTimer); open(); } return; }
+      if (ws.readyState === 1 && now() - lastHeard > STALE_ON_RESUME_MS) {
+        const s = ws; try { s.close(); } catch {} lost(s);
+        if (!closed && !ws) { timers.clearTimeout(retryTimer); open(); }
+      } else if (ws.readyState > 1) { const s = ws; lost(s); if (!closed && !ws) { timers.clearTimeout(retryTimer); open(); } }
+    }
+    const offResume = onAppResume(onResume);
 
     // Il server tace troppo a lungo (rete caduta senza avviso): chiudo e riprovo.
     const watch = timers.setInterval(() => {

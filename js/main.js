@@ -1,6 +1,6 @@
 // Interfaccia di Straccia Camicia: schermate, tavolo, animazioni e comandi.
 import { installSprite, cardHTML, backHTML, backSVG, preloadDeck, STYLES } from './cards.js';
-import { createHost, joinRoom, createPractice, normalizeCode } from './net.js';
+import { createHost, joinRoom, createPractice, normalizeCode, onAppResume } from './net.js';
 import { loadPrefs, savePrefs as persistPrefs } from './storage.js';
 import { WEB_BASE_URL } from './config.js';
 import { Share } from '@capacitor/share';
@@ -924,6 +924,8 @@ async function requestWakeLock() {
 }
 function releaseWakeLock() { try { wakeLock?.release(); } catch {} wakeLock = null; }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && current() === 'game') requestWakeLock(); });
+// App nativa: al rientro il wake lock è stato rilasciato dal sistema, lo riprendo.
+onAppResume(() => { if (current() === 'game') { wakeLock = null; requestWakeLock(); } });
 window.addEventListener('beforeunload', e => {
   if (session?.isHost && !session.practice && lobby?.members.length > 1) { e.preventDefault(); e.returnValue = ''; }
 });
