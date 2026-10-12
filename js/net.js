@@ -35,7 +35,9 @@ function netError(type) { const e = new Error(errorCode(type)); e.code = errorCo
 
 /** Indirizzo WebSocket della stanza: lo stesso sito che serve il gioco, salvo SERVER_URL. */
 export function roomUrl(code, params, loc = globalThis.location) {
-  const base = SERVER_URL || `${loc.protocol === 'https:' ? 'wss:' : 'ws:'}//${loc.host}`;
+  let base = SERVER_URL || `${loc.protocol === 'https:' ? 'wss:' : 'ws:'}//${loc.host}`;
+  if (base.startsWith('http://')) base = 'ws://' + base.slice(7);
+  else if (base.startsWith('https://')) base = 'wss://' + base.slice(8);
   return `${base.replace(/\/$/, '')}/ws/${code}?${new URLSearchParams(params)}`;
 }
 
