@@ -11,6 +11,7 @@ export function fakeClock() {
   return {
     now: () => now,
     timers,
+    pending: () => q.size, // timer ancora in coda
     async advance(ms) {
       const end = now + ms;
       for (;;) {

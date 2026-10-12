@@ -57,8 +57,9 @@ export function onAppResume(fn) {
   return () => resumeFns.delete(fn);
 }
 
-const SILENCE_MS = 7000;   // il server manda un ping ogni 2 s: oltre 7 s di silenzio la linea è caduta
-const STALE_ON_RESUME_MS = 4000; // il server parla ogni 2 s: dopo il rientro, 4 s di silenzio = canale morto
+const SILENCE_MS = 7000;   // mandiamo un ping ogni 1,5 s: oltre 7 s di silenzio la linea è caduta
+const STALE_ON_RESUME_MS = 4000; // il server risponde ogni 1,5 s: dopo il rientro, 4 s di silenzio = canale morto
+const PING = JSON.stringify({ t: 'ping' }); // sul server risponde l'edge senza svegliare la stanza
 const MAX_TRIES = 40;      // circa 2 minuti di tentativi, poi ci si arrende
 export const retryDelay = (n) => Math.min(5000, 300 * 2 ** n);
 
@@ -112,6 +113,7 @@ export function connectRoom({ code, name, avatar = '', create = false, onMessage
         let m; try { m = JSON.parse(e.data); } catch { return; }
         if (!m || typeof m !== 'object') return;
         if (m.t === 'ping') { session.send({ t: 'pong' }); return; }
+        if (m.t === 'pong') return;
         if (m.t === 'closed') { finish(); onStatus?.('closed'); return; }
         if (m.t === 'error' && ['taken', 'notfound', 'full', 'generic'].includes(m.code) && !settled) {
           finish(); ws = null; try { s.close(); } catch {}
@@ -159,11 +161,12 @@ export function connectRoom({ code, name, avatar = '', create = false, onMessage
     }
     const offResume = onAppResume(onResume);
 
-    // Il server tace troppo a lungo (rete caduta senza avviso): chiudo e riprovo.
+    // Ping regolari (il server risponde pong); se tace troppo a lungo (rete caduta
+    // senza avviso) chiudo e riprovo.
     const watch = timers.setInterval(() => {
-      if (settled && !closed && ws && ws.readyState === 1 && now() - lastHeard > SILENCE_MS) {
-        const s = ws; try { s.close(); } catch {} lost(s);
-      }
+      if (!settled || closed || !ws || ws.readyState !== 1) return;
+      if (now() - lastHeard > SILENCE_MS) { const s = ws; try { s.close(); } catch {} lost(s); return; }
+      try { ws.send(PING); } catch {}
     }, 1500);
 
     open();

@@ -166,6 +166,7 @@ function leave(message) {
 function onMessage(m) {
   switch (m.t) {
     case 'welcome': myCid = m.you; break;
+    case 'hostChanged': if (session) session.isHost = m.host === myCid; break;
     case 'lobby': onLobby(m); break;
     case 'state': onState(m); break;
     case 'emoji': showBubble(m.cid, m.e); break;
@@ -190,6 +191,11 @@ function onStatus(kind, text) {
 // ---------------------------------------------------------------------------
 const isHost = () => !!lobby && lobby.host === myCid;
 const memberName = cid => lobby?.members.find(m => m.cid === cid)?.name || t('someone');
+// Se chi ospita esce, il ruolo passa al primo altro giocatore collegato (come fa il server);
+// se non c'è nessuno, la stanza si chiude.
+const onlineHost = () => !!session && !session.practice && isHost();
+const nextHost = () => (onlineHost() && lobby?.members.find(m => m.cid !== myCid && m.connected)) || null;
+const hostCloses = () => onlineHost() && !nextHost();
 const avatarOf = cid => lobby?.members.find(m => m.cid === cid)?.avatar || '';
 
 function onLobby(m) {
@@ -783,7 +789,7 @@ function menuHTML() {
     <div class="toggle-row"><span>${t('menu.vibrate')}</span><button type="button" class="switch" role="switch" data-pref="vibrate" aria-checked="${prefs.vibrate}" aria-label="${t('menu.vibrate')}"></button></div>
     <div class="close-row" style="justify-content:space-between">
       <button class="btn link" type="button" data-open="rules">${t('home.how')}</button>
-      ${session ? `<button class="btn link danger" type="button" data-act="leave">${t(session.isHost && !session.practice ? 'menu.close' : 'menu.leave')}</button>` : ''}
+      ${session ? `<button class="btn link danger" type="button" data-act="leave">${t(hostCloses() ? 'menu.close' : nextHost() ? 'menu.handOver' : 'menu.leave')}</button>` : ''}
     </div>`;
 }
 
@@ -908,10 +914,11 @@ $('#sheet').addEventListener('click', e => {
 
 function confirmLeave() {
   if (!session) return show('home');
-  const hostInGame = session.isHost && !session.practice && lobby && lobby.members.length > 1;
-  openSheet(`<h2>${t(hostInGame ? 'leave.titleHost' : 'leave.title')}</h2>
-    <p>${t(hostInGame ? 'leave.textHost' : 'leave.text')}</p>
-    <div class="end-actions"><button class="btn primary" type="button" id="btn-really-leave">${t(hostInGame ? 'leave.btnHost' : 'leave.btn')}</button>
+  const next = nextHost();
+  const kind = next ? 'HandOver' : hostCloses() ? 'Host' : '';
+  openSheet(`<h2>${t('leave.title' + kind)}</h2>
+    <p>${t('leave.text' + kind, { host: esc(next?.name) })}</p>
+    <div class="end-actions"><button class="btn primary" type="button" id="btn-really-leave">${t('leave.btn' + kind)}</button>
     <button class="btn link" type="button" data-act="close">${t('leave.stay')}</button></div>`);
   $('#btn-really-leave').addEventListener('click', () => { closeSheet(); leave(); });
 }
