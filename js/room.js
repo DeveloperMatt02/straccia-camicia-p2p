@@ -1,4 +1,5 @@
-// La stanza: gira sul dispositivo di chi la crea (host) ed è l'arbitro della partita.
+// La stanza: è l'arbitro della partita. Online gira sul server (server/hub.js);
+// nella prova contro il computer gira sul dispositivo.
 // Non conosce la rete: riceve messaggi con handle(cid, msg) e risponde con send/broadcast.
 import { createGame, play, slap, resolvePending, publicView, makeRng } from './engine.js';
 

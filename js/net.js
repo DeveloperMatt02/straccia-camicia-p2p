@@ -30,7 +30,7 @@ export function myCid() {
 
 
 // Errori come codici: l'interfaccia li traduce nella lingua di chi gioca.
-const KNOWN = ['peer-unavailable', 'network', 'full'];
+const KNOWN = ['notfound', 'network', 'full'];
 export function errorCode(type) { return KNOWN.includes(type) ? type : 'generic'; }
 function netError(type) { const e = new Error(errorCode(type)); e.code = errorCode(type); return e; }
 
@@ -139,7 +139,7 @@ export function connectRoom({ code, name, avatar = '', create = false, onMessage
         if (m.t === 'closed') { finish(); onStatus?.('closed'); return; }
         if (m.t === 'error' && ['taken', 'notfound', 'full', 'generic'].includes(m.code) && !settled) {
           finish(); ws = null; try { s.close(); } catch {}
-          const err = netError(m.code === 'notfound' ? 'peer-unavailable' : m.code);
+          const err = netError(m.code);
           if (m.code === 'taken') err.code = 'taken';
           settled = true; reject(err); return;
         }
