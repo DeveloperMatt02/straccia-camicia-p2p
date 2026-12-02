@@ -35,7 +35,7 @@
 Straccia Camicia (o scamicia, cavacamisa, tras in camisa, pela gallina, a seconda di dove sei cresciuto) è il gioco di carte con cui tanti hanno imparato a usare il mazzo italiano. Questa è una versione per giocarci a distanza: uno crea una stanza, manda il link al gruppo, e ognuno gira le sue carte dal proprio telefono.
 
 - **Online tra amici**: stanza con codice di 4 lettere o link da condividere, da 2 a 6 giocatori.
-- **Gira su tutto**: telefono, tablet e PC, direttamente dal browser. Si può aggiungere alla schermata Home come un'app.
+- **Gira su tutto**: telefono, tablet e PC, direttamente dal browser. Si può aggiungere alla schermata Home come un'app. Sul telefono si gioca in verticale.
 - **Gratis davvero**: sito e stanze girano sul piano gratuito di Cloudflare. Funziona su qualsiasi rete, anche 4G/5G.
 - **Tutte le regole**, più le varianti regionali da scegliere per ogni stanza.
 - **Carte vere**: napoletane e piacentine dalle scansioni di mazzi reali, più uno stile moderno con i numeri grandi, comodo sul telefono. Ognuno sceglie il suo alla prima apertura e lo cambia quando vuole, anche a partita in corso.
@@ -62,7 +62,7 @@ Chi crea la stanza le sceglie prima di distribuire:
 
 | Variante | Come funziona |
 | --- | --- |
-| Schiaffo siciliano | Due carte dello stesso valore una sopra l'altra: chi batte per primo prende il mazzetto. Chi batte a vuoto paga una carta. |
+| Schiaffo siciliano | Due carte dello stesso valore una sopra l'altra: chi batte per primo prende il mazzetto. Si batte toccando il mazzetto al centro o il tavolo, oppure con il pulsante. Chi batte a vuoto paga una carta. |
 | Ritmo | Libero, 6 secondi, oppure calabrese (2,5 secondi): allo scadere la carta parte da sola. |
 | Mazzi | 1, 2 o 3 mazzi uniti (40, 80, 120 carte), come nella Super Camicia valtellinese. |
 | Penitenza | Alla veneta: a fine partita chi perde vede la sua camicia stracciata. |
@@ -79,13 +79,17 @@ Esiste una disposizione delle carte con cui la partita non finisce mai: è stata
 2. Con **Invita gli amici** manda il link nel gruppo, oppure detta il codice.
 3. Quando ci siete tutti, scegli le regole e tocca **Distribuisci le carte**.
 
-Comandi: tocca il tuo mazzetto per girare la carta, il pulsante con la mano per lo schiaffo. Sul computer funzionano anche Spazio e B.
+Comandi:
+
+- **Girare la carta**: tocca il tuo mazzetto, in basso (sul computer anche Spazio).
+- **Schiaffo**: tocca il mazzetto al centro o un punto qualsiasi del tavolo, oppure il pulsante con la mano (sul computer B). La tua fila in basso non batte: toccare il tuo mazzetto gira sempre la carta.
+- **Sfottò**: il pulsante con la faccina.
 
 Da sapere:
 
 - **Il tavolo vive sul server**, non sul telefono di nessuno: se chi ha creato la stanza risponde a un messaggio o perde la linea, la partita va avanti.
 - Chi perde la connessione si ricollega da solo; nel frattempo le sue carte giocano da sole. Riaprendo lo stesso link si rientra al proprio posto.
-- Se chi ha creato la stanza esce dal menu, la stanza si chiude per tutti.
+- Se chi ha creato la stanza esce dal menu, il ruolo passa a un altro giocatore collegato e la stanza resta aperta; si chiude solo quando esce l'ultimo. Se chi ha creato la stanza resta scollegato per più di un minuto, il ruolo passa da solo.
 - Chi entra a partita iniziata guarda e gioca dalla partita successiva.
 
 ## Pubblicare il gioco
@@ -98,6 +102,22 @@ Il sito e le stanze stanno insieme su [Cloudflare](https://www.cloudflare.com), 
 
 Senza metodo di pagamento non può partire nessun addebito: se un giorno si superano i [limiti gratuiti](https://developers.cloudflare.com/durable-objects/platform/pricing/), le nuove stanze non si aprono fino al giorno dopo.
 
+### Statistiche (solo admin)
+
+Su `/admin` c'è una dashboard con le partite giocate nel mondo: stanze create, partite iniziate e finite, giocatori, varianti scelte, durata, andamento nel tempo e Paesi. I conteggi stanno in un Durable Object contatore (`StatsDO`), sempre nel piano gratuito.
+
+La dashboard è spenta finché non imposti un segreto lungo almeno 24 caratteri:
+
+```sh
+openssl rand -base64 32 | npx wrangler secret put ADMIN_TOKEN
+```
+
+Poi apri `https://<il-tuo-sito>/admin` e incolla lo stesso valore. Il token non sta mai nel codice; nel browser resta solo nella scheda aperta.
+
+## Privacy
+
+Il gioco non chiede account e non usa cookie né tracker: nome, mazzo e avatar restano nel tuo browser. Per le statistiche il server salva solo conteggi anonimi per giorno e per Paese (stimato da Cloudflare): nessun IP, nome, codice stanza o identificativo del giocatore.
+
 ## Com'è fatto
 
 JavaScript puro, senza framework, compilato con [Vite](https://vite.dev). Font e librerie fanno parte del progetto, quindi nulla viene scaricato da siti esterni. Napoletane e piacentine sono immagini WebP leggere (circa 30 KB a carta) in [`public/carte/`](public/carte); lo stile moderno è disegnato in SVG e i suoni sono sintetizzati al volo.
@@ -106,9 +126,11 @@ JavaScript puro, senza framework, compilato con [Vite](https://vite.dev). Font e
 | --- | --- |
 | [`js/engine.js`](js/engine.js) | Le regole del gioco, senza grafica |
 | [`js/room.js`](js/room.js) | La stanza: turni, timer, schiaffi, classifica (gira sul server; nella prova contro il computer, sul telefono) |
+| [`server/stats.js`](server/stats.js) | Le statistiche anonime e l'accesso admin |
+| [`server/admin-page.js`](server/admin-page.js) | La pagina della dashboard `/admin` |
 | [`js/net.js`](js/net.js) | Il collegamento alla stanza via WebSocket, con ricollegamento automatico |
 | [`server/hub.js`](server/hub.js) | La stanza sul server: collega i giocatori alla partita |
-| [`server/worker.js`](server/worker.js) | Il server su Cloudflare: sito + stanze (Durable Objects) |
+| [`server/worker.js`](server/worker.js) | Il server su Cloudflare: sito, stanze e contatore delle statistiche (Durable Objects) |
 | [`server/vite-plugin.js`](server/vite-plugin.js) | Le stesse stanze in locale, dentro Vite, per lo sviluppo |
 | [`js/cards.js`](js/cards.js) | Le carte nei tre stili: immagini vere e carte moderne in SVG |
 | [`js/avatars.js`](js/avatars.js) | Gli avatar: disegni in SVG ed emoji |
@@ -131,17 +153,19 @@ npm run preview                   # prova la versione compilata
 
 Con `npm run dev` il gioco è raggiungibile anche dal telefono sulla stessa rete Wi-Fi: Vite stampa l'indirizzo da aprire.
 
-In sviluppo non serve Cloudflare: le stanze girano dentro Vite con lo stesso codice del server. Per provare proprio il server Cloudflare in locale: `npm run build && npx wrangler dev`.
+In sviluppo non serve Cloudflare: le stanze girano dentro Vite con lo stesso codice del server. Per provare proprio il server Cloudflare in locale, dashboard compresa: scrivi `ADMIN_TOKEN=<un valore di prova lungo>` nel file `.dev.vars` (escluso da git), poi `npm run build && npx wrangler dev`.
 
 ### Test
 
 ```sh
-npm test                                  # regole, stanza, server e collegamento (serve solo Node.js)
+npm test                                  # regole, stanza, server, collegamento e statistiche (serve solo Node.js)
 npm run build && STRACCIA_TEST=1 npx vite preview --port 8765 &   # poi, in un altro terminale:
-python3 tests/e2e_multi.py                # partita a 3 dispositivi nel browser (serve Playwright)
+npm run test:e2e                          # partita a 3 dispositivi nel browser (Playwright per Python)
 ```
 
-I test delle regole giocano 2000 partite casuali con 2–6 giocatori e 1–3 mazzi controllando che non si perda nessuna carta, e verificano che la partita infinita del 2017 venga riconosciuta. Il test nel browser simula tre telefoni (anche in lingue diverse) che entrano nella stessa stanza, giocano, si mandano sfottò, si schiaffano, perdono la linea e si ricollegano da soli.
+Playwright per Python si installa una volta con `pip install playwright && python3 -m playwright install chromium` (oppure, senza toccare il sistema: `uv run --with playwright python tests/e2e_multi.py`).
+
+I test delle regole giocano 2000 partite casuali con 2–6 giocatori e 1–3 mazzi controllando che non si perda nessuna carta, e verificano che la partita infinita del 2017 venga riconosciuta. I test delle statistiche controllano che non si salvi nessun dato personale e che la dashboard risponda solo con il token giusto. Il test nel browser simula tre telefoni (anche in lingue diverse) che entrano nella stessa stanza, giocano, si mandano sfottò, si schiaffano dal pulsante e dal tavolo, perdono la linea e si ricollegano da soli, e si passano il ruolo di host uscendo.
 
 ## Crediti
 

@@ -18,10 +18,10 @@ Usalo per API di librerie/servizi esterni, non per la logica del progetto. Un so
 - Cloudflare Workers / Durable Objects: `/llmstxt/developers_cloudflare_workers_llms-full_txt` · wrangler: `/cloudflare/workers-sdk`
 
 ## UI
-Per modifiche visive usa l'agente `designer` (Impeccable: `/impeccable critique|audit|polish <target>`). Contesto di prodotto in `PRODUCT.md` (creato da `/impeccable init`).
+Per modifiche visive usa l'agente `designer` (Impeccable: `/impeccable critique|audit|polish <target>`). Contesto di prodotto in `PRODUCT.md`: non esiste ancora, si crea con `/impeccable init`.
 
 ## Verifica
-`npm test && npm run build`. Se tocchi `js/net.js`, `js/room.js`, `server/`: anche `npm run test:e2e` (preview con `STRACCIA_TEST=1`, vedi `STATO.md`).
+`npm test && npm run build` (5 suite Node, comprese le statistiche di `server/stats.js`). Se tocchi `js/net.js`, `js/room.js`, `server/` o il tavolo in `js/main.js`: anche `npm run test:e2e` (preview con `STRACCIA_TEST=1`, Playwright per Python, vedi `STATO.md`). Dashboard `/admin` in locale: `.dev.vars` + `npx wrangler dev`.
 
 ## Vincoli
 - Commit solo a nome `Matteo Trossi <matteo.trossi@mail.polimi.it>`, nessuna riga Co-Authored-By/attribuzione AI (né nei commit né nelle PR). Non committare né fare push se non richiesto.

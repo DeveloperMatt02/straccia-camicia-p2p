@@ -22,5 +22,8 @@ Un task = un worktree Orca = una sessione Claude Code. Dentro il task, i subagen
 - Merge dal task più piccolo; prima `git rebase main` nel worktree; dopo il merge `git worktree remove`.
 - Nuovo worktree: `orca.yaml` condivide `node_modules` con il checkout principale (symlink), niente reinstallazione. Cambi di dipendenze solo dal checkout principale. `scripts/orca-setup.sh` resta come ripiego manuale.
 
+## Verifica
+`npm test` (5 suite Node, 65 test) e `npm run build` sempre; l'e2e a tre telefoni (`npm run test:e2e`, comandi in `STATO.md`) quando cambiano rete, stanza, server o il tavolo.
+
 ## Regola dei costi
 Scout/test su modello piccolo; opus solo per il piano; `/clear` tra un task e l'altro; mai ricaricare file già riassunti; piani e riepiloghi con limite di righe.
