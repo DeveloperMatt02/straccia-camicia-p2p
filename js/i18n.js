@@ -3,6 +3,7 @@
 
 const it = {
   'lang.name': 'Italiano',
+  'rotate.hint': 'Ruota il telefono in verticale per giocare.',
   // inizio
   'home.lede': 'Asso, due e tre fanno pagare. Chi resta con tutte le carte vince, gli altri restano in camicia.',
   'home.name': 'Il tuo nome',
@@ -221,6 +222,7 @@ const it = {
 
 const en = {
   'lang.name': 'English',
+  'rotate.hint': 'Turn your phone upright to play.',
   'home.lede': 'Aces, twos and threes make the next player pay. Whoever ends up with every card wins; everyone else is left in their shirt.',
   'home.name': 'Your name',
   'home.namePh': 'What they call you at the table',
