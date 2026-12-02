@@ -36,3 +36,6 @@ android/captures/
 .task/
 .claude/settings.local.json
 .claude/skills/impeccable/
+
+# Segreti locali di wrangler dev (ADMIN_TOKEN di prova)
+.dev.vars*

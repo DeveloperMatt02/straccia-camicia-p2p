@@ -22,13 +22,17 @@ export class RoomHub {
    * onSave(snapshot): lo stato è cambiato e va salvato.
    * onEmpty(): la stanza si è chiusa (lo snapshot salvato non serve più).
    * schedule(at): svegliami con processAlarm() all'istante at (0 = mai). Se manca, uso timers.
+   * onStat(evento): statistiche anonime (stanza creata, partita iniziata/finita) col solo
+   *   Paese di chi ha creato la stanza: niente codice, nomi o IP (vedi server/stats.js).
    */
-  constructor({ timers = globalThis, now = () => Date.now(), onEmpty, onSave, schedule, seed } = {}) {
+  constructor({ timers = globalThis, now = () => Date.now(), onEmpty, onSave, schedule, seed, onStat } = {}) {
     this.t = timers;
     this.now = now;
     this.onEmpty = onEmpty;
     this.onSave = onSave;
     this.scheduleFn = schedule;
+    this.onStat = onStat;
+    this.country = null;      // Paese di chi ha creato la stanza (da request.cf.country)
     this.seed = seed;
     this.conns = new Map();   // cid → connessione
     this.room = null;
@@ -43,14 +47,17 @@ export class RoomHub {
 
   /**
    * Un giocatore si collega. create = vuole aprire una stanza nuova con questo codice.
+   * country: Paese della richiesta (solo per le statistiche, conta quello di chi crea).
    * Restituisce { message(obj), closed() } oppure null se la connessione è stata rifiutata.
    */
-  connect(conn, { cid, create }) {
+  connect(conn, { cid, create, country }) {
     cid = cleanCid(cid);
     if (!cid) return this.refuse(conn, 'generic');
     if (!this.room) {
       if (!create) return this.refuse(conn, 'notfound');
       this.start(cid);
+      this.country = country || null;
+      this.stat({ type: 'created' });
     } else if (create) {
       return this.refuse(conn, 'taken');
     }
@@ -99,8 +106,13 @@ export class RoomHub {
     return null;
   }
 
+  stat(ev) {
+    try { this.onStat?.({ ...ev, country: this.country }); } catch {}
+  }
+
   roomDeps() {
     return {
+      stat: (ev) => this.stat(ev),
       timers: this.t,
       now: this.now,
       seed: this.seed,
@@ -119,7 +131,7 @@ export class RoomHub {
 
   // ---------- snapshot ----------
   snapshot() {
-    return this.room ? { room: this.room.serialize(), emptyAt: this.emptyAt } : null;
+    return this.room ? { room: this.room.serialize(), emptyAt: this.emptyAt, country: this.country } : null;
   }
 
   /**
@@ -129,6 +141,7 @@ export class RoomHub {
   restore(snap, conns = new Map()) {
     if (!snap?.room) return;
     this.room = Room.deserialize(snap.room, this.roomDeps());
+    this.country = snap.country || null;
     for (const [cid, c] of conns) if (this.room.members.has(cid)) this.conns.set(cid, c);
     // Chi risultava collegato ma non ha più un canale aperto non c'è.
     for (const m of this.room.members.values()) {
@@ -222,6 +235,7 @@ export class RoomHub {
     this.t.clearTimeout(this.wakeTimer); this.wakeTimer = null;
     if (this.room) { this.room.clearTurnTimer(); this.room.clearPendingTimer(); }
     this.room = null;
+    this.country = null;
     this.tickAt = 0; this.emptyAt = 0; this.wakeAt = 0;
     this.scheduleFn?.(0);
     this.onEmpty?.();
