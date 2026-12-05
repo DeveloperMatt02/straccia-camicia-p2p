@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'tests/output'
 import os; os.makedirs(OUT, exist_ok=True)
 URL = 'http://localhost:8765/'
-import json, urllib.request
+import json, urllib.request, urllib.error
 BASE = 'http://localhost:8765'
 
 def room_info(code):
@@ -150,8 +150,8 @@ with sync_playwright() as p:
     g1.wait_for_selector('#banner', state='hidden', timeout=15000)
     check(True, 'Luca si ricollega da solo')
     check(room_info(code)['connected'][1], 'e il tavolo lo vede di nuovo collegato')
-    host.wait_for_timeout(300)
-    check('🦊' in host.inner_text('#arc'), 'dopo il ricollegamento Luca tiene l\'avatar scelto in partita')
+    host.wait_for_function("document.querySelector('#arc').innerText.includes('🦊')", timeout=2000)
+    check(True, 'dopo il ricollegamento Luca tiene l\'avatar scelto in partita')
 
     # Sara chiude la scheda: gioca da sola; poi rientra con il link e riprende il posto
     g2_url = g2.url
@@ -190,12 +190,70 @@ with sync_playwright() as p:
         after = int(re.search(r'(\d+)', state(g2)['me']).group(1))
         check(after == before - 1, f'schiaffo a vuoto: Sara paga una carta ({before} -> {after})')
 
-    # L'host chiude la stanza: gli ospiti tornano all'inizio con un messaggio
-    host.click('.game-top [data-open="menu"]'); host.click('#sheet [data-act="leave"]'); host.click('#btn-really-leave')
-    g1.wait_for_selector('#screen-home:not([hidden])', timeout=4000)
-    check('chiusa' in g1.inner_text('#home-error'), 'quando l\'host chiude, gli altri vengono avvisati')
-    g2.wait_for_selector('#screen-home:not([hidden])', timeout=4000)
-    check('closed' in g2.inner_text('#home-error'), 'Sara riceve l\'avviso in inglese: ' + g2.inner_text('#home-error'))
+    # Schiaffo sul tavolo: oltre al pulsante si batte toccando il mazzetto centrale o il panno.
+    def cards(pg):
+        return int(re.search(r'(\d+)', state(pg)['me']).group(1))
+    def double(tag):
+        host.wait_for_timeout(1300)  # fine della presa precedente
+        push_pile(code, [{'id': tag + '1', 's': 'C', 'r': 4}, {'id': tag + '2', 's': 'D', 'r': 4}])
+        host.wait_for_timeout(300)
+    # Conto gli schiaffi che partono davvero dal telefono di Luca.
+    g1.evaluate("""() => { const s = window.__scSession; window.__slaps = 0; const send = s.send;
+        s.send = (m) => { if (m.t === 'slap') window.__slaps++; return send(m); }; }""")
+
+    # Il proprio mazzetto continua a girare la carta: non batte
+    double('d')
+    before = cards(g1)
+    g1.click('#my-deck'); host.wait_for_timeout(700)
+    check(g1.evaluate('window.__slaps') == 0 and cards(g1) <= before,
+          f'toccare il proprio mazzetto non batte ({before} -> {cards(g1)} carte)')
+
+    # Tocco sul mazzetto centrale; subito dopo anche pulsante e tasto B: parte un solo schiaffo
+    double('p')
+    before = cards(g1)
+    # Tocco vero sul mazzetto, poi nello stesso istante pulsante e tasto B (dito che rimbalza)
+    g1.click('#pile')
+    g1.evaluate("""() => {
+        document.querySelector('#btn-slap').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true }));
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', bubbles: true }));
+    }""")
+    host.wait_for_timeout(700)
+    check(g1.evaluate('window.__slaps') == 1, f'mazzetto + pulsante + B insieme: un solo schiaffo ({g1.evaluate("window.__slaps")})')
+    check(cards(g1) > before + 1, f'battendo sul mazzetto centrale Luca prende le carte ({before} -> {cards(g1)})')
+    check('Schiaffo' in host.inner_text('#status'), 'e l\'host lo vede: ' + host.inner_text('#status'))
+
+    # Tocco sul panno, lontano dal mazzetto (bordo sinistro del tavolo, a metà altezza)
+    double('f')
+    before = cards(g1)
+    box = g1.locator('#table').bounding_box()
+    g1.mouse.click(box['x'] + 12, box['y'] + box['height'] * 0.5)
+    host.wait_for_timeout(700)
+    check(cards(g1) > before + 1, f'battendo sul panno del tavolo Luca prende le carte ({before} -> {cards(g1)})')
+    g1.screenshot(path=f'{OUT}/multi-luca-tavolo.png')
+
+    # L'host esce dalla partita: il ruolo passa a Luca e il tavolo resta aperto per gli altri
+    host.click('.game-top [data-open="menu"]'); host.click('#sheet [data-act="leave"]')
+    check('Luca' in host.inner_text('#sheet'), 'uscendo, l\'host vede a chi passa la stanza: ' + ' '.join(host.inner_text('#sheet').split())[:90])
+    host.click('#btn-really-leave')
+    host.wait_for_selector('#screen-home:not([hidden])', timeout=4000)
+    host.wait_for_timeout(500)
+    check(g1.locator('#screen-game:not([hidden])').count() == 1 and g2.locator('#screen-game:not([hidden])').count() == 1,
+          'Luca e Sara restano al tavolo')
+    # Luca ora è l'host: uscendo passa la stanza a Sara
+    g1.click('.game-top [data-open="menu"]'); g1.click('#sheet [data-act="leave"]')
+    check('Sara' in g1.inner_text('#sheet'), 'Luca è il nuovo host: uscendo passa la stanza a Sara')
+    g1.click('#btn-really-leave'); g1.wait_for_selector('#screen-home:not([hidden])', timeout=4000)
+    g1.wait_for_timeout(500)
+    # Sara è rimasta sola: uscendo chiude la stanza
+    g2.click('.game-top [data-open="menu"]'); g2.click('#sheet [data-act="leave"]')
+    check('Close the room' in g2.inner_text('#sheet'), 'l\'ultima rimasta chiude la stanza (in inglese)')
+    g2.click('#btn-really-leave'); g2.wait_for_selector('#screen-home:not([hidden])', timeout=4000)
+    host.wait_for_timeout(300)
+    try:
+        room_info(code); gone = False
+    except urllib.error.HTTPError as e:
+        gone = e.code == 404
+    check(gone, 'la stanza non esiste più sul server')
     b.close()
 
 real = [e for e in errors if 'ERR_FAILED' not in e]

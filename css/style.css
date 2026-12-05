@@ -311,6 +311,13 @@ button { cursor: pointer; touch-action: manipulation; }
 .slap-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #C9B9A5, 0 4px 10px rgba(0, 0, 0, .35); }
 .slap-btn.hot { animation: wiggle .35s ease-in-out 2; }
 @keyframes wiggle { 25% { transform: rotate(-9deg); } 75% { transform: rotate(9deg); } }
+/* schiaffo sul tavolo: niente zoom col doppio tocco, segno del colpo */
+.table { touch-action: manipulation; }
+.tap-slap {
+  position: absolute; z-index: 30; width: 84px; height: 84px; margin: -42px 0 0 -42px; border-radius: 50%;
+  border: 3px solid var(--senape); pointer-events: none; animation: tap-slap .32s ease-out forwards;
+}
+@keyframes tap-slap { from { transform: scale(.35); opacity: .9; } to { transform: scale(1.15); opacity: 0; } }
 .me-info { grid-column: 1 / -1; text-align: center; font-size: .92rem; color: var(--muted); min-height: 1.4em; }
 .me-info b { color: var(--carta); font-variant-numeric: tabular-nums; }
 
@@ -401,6 +408,20 @@ button { cursor: pointer; touch-action: manipulation; }
   opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: calc(100% - 32px); text-align: center;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- telefono in orizzontale ---------- */
+/* Il gioco è pensato in verticale. Nell'app Android l'orientamento è bloccato;
+   nel browser del telefono non si può, quindi copro tutto con un avviso.
+   Solo schermi touch bassi: computer e tablet restano liberi. */
+.rotate-hint { display: none; }
+@media (orientation: landscape) and (hover: none) and (pointer: coarse) and (max-height: 540px) {
+  .rotate-hint {
+    position: fixed; inset: 0; z-index: 100; display: grid; place-content: center; justify-items: center; gap: 14px;
+    padding: 24px; background: var(--vino-deep); color: var(--carta); text-align: center;
+  }
+  .rotate-hint svg { width: 72px; height: 72px; fill: none; stroke: var(--senape); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .rotate-hint p { margin: 0; max-width: 22ch; font-size: 1.2rem; font-weight: 700; }
+}
 
 /* ---------- schermi grandi ---------- */
 @media (min-width: 760px) {

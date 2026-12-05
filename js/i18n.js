@@ -3,6 +3,7 @@
 
 const it = {
   'lang.name': 'Italiano',
+  'rotate.hint': 'Ruota il telefono in verticale per giocare.',
   // inizio
   'home.lede': 'Asso, due e tre fanno pagare. Chi resta con tutte le carte vince, gli altri restano in camicia.',
   'home.name': 'Il tuo nome',
@@ -20,7 +21,7 @@ const it = {
   'home.joining': 'Mi collego alla stanza {code}…',
   'home.langAria': 'Lingua',
   // errori di rete
-  'err.peer-unavailable': 'Stanza non trovata. Controlla il codice: forse la stanza è stata chiusa.',
+  'err.notfound': 'Stanza non trovata. Controlla il codice: forse la stanza è stata chiusa.',
   'err.full': 'La stanza è piena (massimo 6 giocatori).',
   'err.network': 'Connessione assente. Controlla internet e riprova.',
   'err.generic': 'Qualcosa non ha funzionato con la connessione. Riprova.',
@@ -41,7 +42,7 @@ const it = {
   'lobby.seats': '{n} su {max}',
   'lobby.rules': 'Regole della stanza',
   'lobby.hintPractice': 'Partita di prova: gli altri giocatori sono il computer.',
-  'lobby.hintHost': 'Manda il codice o il link agli amici. Tieni aperta questa pagina: il tavolo è sul tuo dispositivo.',
+  'lobby.hintHost': 'Manda il codice o il link agli amici. Il tavolo è sul server: se esci un attimo, la partita va avanti.',
   'lobby.hintGuest': 'Sei dentro. Aspettiamo che {host} distribuisca le carte.',
   'lobby.you': '(tu)',
   'lobby.opens': 'apre la stanza',
@@ -183,12 +184,12 @@ const it = {
   ],
   'rules.variants': 'Varianti della stanza',
   'rules.variantList': [
-    '<b>Schiaffo siciliano</b>: se escono due carte dello stesso valore una sopra l\'altra, batti con il pulsante (o il tasto B): il primo prende il mazzetto. Chi batte a vuoto mette una sua carta sotto il mazzetto. Conta il riflesso, non la velocità della connessione.',
+    '<b>Schiaffo siciliano</b>: se escono due carte dello stesso valore una sopra l\'altra, batti: tocca il mazzetto al centro o il tavolo, oppure il pulsante (sul computer il tasto B). Il primo prende il mazzetto. Chi batte a vuoto mette una sua carta sotto il mazzetto. Conta il riflesso, non la velocità della connessione.',
     '<b>Ritmo calabrese</b>: 2,5 secondi per girare la carta, poi parte da sola.',
     '<b>Più mazzi</b>: 80 o 120 carte, come nella Super Camicia valtellinese.',
   ],
   'rules.controls': 'Comandi',
-  'rules.controlsText': 'Tocca il tuo mazzetto per girare la carta (sul computer anche Spazio). Con il pulsante faccina mandi emoji e sfottò.',
+  'rules.controlsText': 'Tocca il tuo mazzetto per girare la carta (sul computer anche Spazio). Per lo schiaffo tocca il mazzetto al centro o il tavolo, oppure il pulsante con la mano (sul computer B). Con il pulsante faccina mandi emoji e sfottò.',
   'rules.ok': 'Ho capito',
   // carte
   'pay': 'paga {n}',
@@ -221,6 +222,7 @@ const it = {
 
 const en = {
   'lang.name': 'English',
+  'rotate.hint': 'Turn your phone upright to play.',
   'home.lede': 'Aces, twos and threes make the next player pay. Whoever ends up with every card wins; everyone else is left in their shirt.',
   'home.name': 'Your name',
   'home.namePh': 'What they call you at the table',
@@ -236,7 +238,7 @@ const en = {
   'home.opening': 'Opening the room…',
   'home.joining': 'Joining room {code}…',
   'home.langAria': 'Language',
-  'err.peer-unavailable': 'Room not found. Check the code: the room may have been closed.',
+  'err.notfound': 'Room not found. Check the code: the room may have been closed.',
   'err.full': 'The room is full (6 players max).',
   'err.network': 'No connection. Check your internet and try again.',
   'err.generic': 'Something went wrong with the connection. Try again.',
@@ -256,7 +258,7 @@ const en = {
   'lobby.seats': '{n} of {max}',
   'lobby.rules': 'Room rules',
   'lobby.hintPractice': 'Practice game: the other players are the computer.',
-  'lobby.hintHost': 'Send the code or link to your friends. Keep this page open: the table lives on your device.',
+  'lobby.hintHost': 'Send the code or link to your friends. The table lives on the server: if you step away, the game goes on.',
   'lobby.hintGuest': 'You\'re in. Waiting for {host} to deal.',
   'lobby.you': '(you)',
   'lobby.opens': 'host',
@@ -394,12 +396,12 @@ const en = {
   ],
   'rules.variants': 'Room variants',
   'rules.variantList': [
-    '<b>Sicilian slap</b>: when two cards of the same value land one on top of the other, slap with the button (or the B key): the first one takes the pile. A wrong slap puts one of your cards under the pile. Reflexes count, not connection speed.',
+    '<b>Sicilian slap</b>: when two cards of the same value land one on top of the other, slap: tap the pile in the middle or the table, or the button (B on a computer). The first one takes the pile. A wrong slap puts one of your cards under the pile. Reflexes count, not connection speed.',
     '<b>Calabrian pace</b>: 2.5 seconds to turn your card, then it turns itself.',
     '<b>More decks</b>: 80 or 120 cards, like the Super Camicia played in Valtellina.',
   ],
   'rules.controls': 'Controls',
-  'rules.controlsText': 'Tap your pile to turn a card (on a computer, Space works too). The face button sends emoji and taunts.',
+  'rules.controlsText': 'Tap your pile to turn a card (on a computer, Space works too). To slap, tap the pile in the middle or the table, or the hand button (B on a computer). The face button sends emoji and taunts.',
   'rules.ok': 'Got it',
   'pay': 'pay {n}',
   'suit.C': 'cups', 'suit.D': 'coins', 'suit.B': 'clubs', 'suit.S': 'swords',

@@ -2,6 +2,8 @@
 // Ogni stanza è un Durable Object, una piccola "istanza" dedicata a un codice
 // (es. KMRT) dove si collegano i telefoni dei giocatori via WebSocket.
 import { RoomHub, cleanCid } from './hub.js';
+import { StatsStore, isAdmin, MIN_TOKEN_LEN } from './stats.js';
+import { ADMIN_PAGE } from './admin-page.js';
 
 const PING = JSON.stringify({ t: 'ping' }); // deve coincidere con quello che manda js/net.js
 const PONG = JSON.stringify({ t: 'pong' });
@@ -34,6 +36,7 @@ export class RoomDO {
       onSave: (snap) => { this.state.storage.put('room', snap); },
       onEmpty: () => { this.state.storage.deleteAll(); },
       schedule: (at) => { if (at) this.state.storage.setAlarm(at); else this.state.storage.deleteAlarm(); },
+      onStat: (ev) => sendStat(this.env, ev),
     });
     state.blockConcurrencyWhile(async () => {
       const snap = await this.state.storage.get('room');
@@ -70,7 +73,11 @@ export class RoomDO {
     const [client, server] = Object.values(new WebSocketPair());
     this.state.acceptWebSocket(server);
     server.serializeAttachment({ cid });
-    this.hub.connect(this.connFor(server), { cid, create: url.searchParams.get('create') === '1' });
+    this.hub.connect(this.connFor(server), {
+      cid,
+      create: url.searchParams.get('create') === '1',
+      country: request.cf?.country, // solo per le statistiche anonime
+    });
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -99,11 +106,76 @@ export class RoomDO {
   }
 }
 
+// ---------- statistiche anonime ----------
+// Un solo Durable Object "contatore" (StatsDO) per tutto il mondo: tiene i conteggi
+// per giorno e per Paese (vedi server/stats.js). Le stanze gli mandano un evento
+// quando si crea una stanza e quando una partita inizia o finisce: pochi messaggi,
+// ben dentro il piano gratuito. Se il binding manca, le statistiche sono spente.
+function statsStub(env) {
+  return env.STATS?.get(env.STATS.idFromName('global'));
+}
+
+function sendStat(env, ev) {
+  const stub = statsStub(env);
+  if (!stub) return;
+  stub.fetch('https://stats/record', { method: 'POST', body: JSON.stringify(ev) }).catch(() => {});
+}
+
+export class StatsDO {
+  constructor(state) {
+    this.store = new StatsStore(state.storage);
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (request.method === 'POST' && url.pathname === '/record') {
+      let ev; try { ev = await request.json(); } catch { return new Response('bad', { status: 400 }); }
+      return new Response(await this.store.record(ev) ? 'ok' : 'ignored');
+    }
+    if (url.pathname === '/summary') {
+      return Response.json(await this.store.summary({ days: url.searchParams.get('days') }));
+    }
+    return new Response('not found', { status: 404 });
+  }
+}
+
+// La dashboard esiste solo se è stato impostato il segreto ADMIN_TOKEN.
+const adminEnabled = (env) => typeof env.ADMIN_TOKEN === 'string' && env.ADMIN_TOKEN.length >= MIN_TOKEN_LEN;
+const ADMIN_HEADERS = {
+  'Cache-Control': 'no-store',
+  'X-Robots-Tag': 'noindex, nofollow',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+};
+
+async function admin(request, env, url) {
+  if (!adminEnabled(env) || !env.STATS) return new Response('Not found', { status: 404 });
+  if (url.pathname === '/admin' || url.pathname === '/admin/') {
+    return new Response(ADMIN_PAGE, {
+      headers: {
+        ...ADMIN_HEADERS,
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      },
+    });
+  }
+  if (url.pathname === '/admin/api/stats' && request.method === 'GET') {
+    if (!(await isAdmin(request, env))) {
+      return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401, headers: { ...ADMIN_HEADERS, 'Content-Type': 'application/json' } });
+    }
+    const days = url.searchParams.get('days') || '30';
+    const res = await statsStub(env).fetch('https://stats/summary?days=' + encodeURIComponent(days));
+    return new Response(res.body, { status: res.status, headers: { ...ADMIN_HEADERS, 'Content-Type': 'application/json' } });
+  }
+  return new Response('Not found', { status: 404 });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const m = url.pathname.match(/^\/ws\/([A-Z]{4})$/);
     if (m) return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(request);
+    if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) return admin(request, env, url);
     if (url.pathname === '/.well-known/assetlinks.json') {
       return new Response(JSON.stringify(ASSET_LINKS), {
         headers: { 'Content-Type': 'application/json' },

@@ -1,0 +1,35 @@
+{
+  "enabledMcpjsonServers": ["context7"],
+  "permissions": {
+    "allow": [
+      "Bash(npm test)",
+      "Bash(npm run build)",
+      "Bash(npm run test:e2e)",
+      "Bash(node tests/*)",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "mcp__context7__resolve-library-id",
+      "mcp__context7__query-docs"
+    ],
+    "ask": [
+      "Bash(git commit*)",
+      "Bash(git push*)",
+      "Bash(npm run deploy*)",
+      "Bash(npm install*)",
+      "Bash(npm i *)"
+    ],
+    "deny": [
+      "Read(./node_modules/**)",
+      "Read(./dist/**)",
+      "Read(./android/build/**)",
+      "Read(./android/app/build/**)",
+      "Read(./android/.gradle/**)",
+      "Read(./public/carte/**)",
+      "Read(./package-lock.json)",
+      "Read(./.wrangler/**)",
+      "Read(./docs/archivio/**)",
+      "Read(./docs/screenshots/**)"
+    ]
+  }
+}

@@ -1,4 +1,5 @@
-// La stanza: gira sul dispositivo di chi la crea (host) ed è l'arbitro della partita.
+// La stanza: è l'arbitro della partita. Online gira sul server (server/hub.js);
+// nella prova contro il computer gira sul dispositivo.
 // Non conosce la rete: riceve messaggi con handle(cid, msg) e risponde con send/broadcast.
 import { createGame, play, slap, resolvePending, publicView, makeRng } from './engine.js';
 
@@ -23,11 +24,13 @@ export function cleanAvatar(a) {
 export class Room {
   // hostLocal: la stanza gira sul dispositivo di chi la crea (modalità prova),
   // quindi chi la crea è sempre collegato. Sul server è un giocatore come gli altri.
-  constructor({ hostCid, send, broadcast, timers = globalThis, now = () => Date.now(), seed, hostLocal = true }) {
+  // stat(evento): facoltativo, per le statistiche anonime del server (server/stats.js).
+  constructor({ hostCid, send, broadcast, timers = globalThis, now = () => Date.now(), seed, hostLocal = true, stat }) {
     this.hostCid = hostCid;
     this.hostLocal = hostLocal;
     this.send = send;
     this.broadcastRaw = broadcast;
+    this.stat = stat;
     this.t = timers;
     this.now = now;
     this.rng = seed != null ? makeRng(seed) : Math.random;
@@ -38,6 +41,7 @@ export class Room {
     this.game = null;
     this.seats = [];                // indice giocatore → cid
     this.gamesPlayed = 0;
+    this.startedAt = null;          // inizio della partita in corso (per la durata)
     this.lockUntil = 0;
     this.turnTimer = null;
     this.turnDeadline = 0;
@@ -159,6 +163,8 @@ export class Room {
       rng: this.rng,
     });
     this.gamesPlayed++;
+    this.startedAt = this.now();
+    this.stat?.({ type: 'started', players: cids.length, settings: { ...this.settings } });
     this.lockUntil = this.now() + 1600; // tempo per l'animazione della distribuzione
     this.pushLobby();
     this.broadcastState([{ type: 'deal', dealer, cut: this.game.cut }]);
@@ -231,6 +237,7 @@ export class Room {
         const w = this.seats[g.winner];
         this.scores[w] = (this.scores[w] || 0) + 1;
       }
+      this.stat?.({ type: 'finished', players: this.seats.length, durationMs: this.startedAt != null ? this.now() - this.startedAt : null, draw: g.winner == null });
       this.clearTurnTimer();
       this.broadcastState(events);
       this.pushLobby();
@@ -403,20 +410,22 @@ export class Room {
       scores: { ...this.scores },
       seats: [...this.seats],
       gamesPlayed: this.gamesPlayed,
+      startedAt: this.startedAt,
       lockUntil: this.lockUntil,
       turnDeadline: this.turnDeadline,
       game: this.game ? structuredClone(this.game) : null,
     };
   }
 
-  static deserialize(data, { send, broadcast, timers = globalThis, now = () => Date.now(), seed } = {}) {
-    const r = new Room({ hostCid: data.hostCid, hostLocal: data.hostLocal, send, broadcast, timers, now, seed });
+  static deserialize(data, { send, broadcast, timers = globalThis, now = () => Date.now(), seed, stat } = {}) {
+    const r = new Room({ hostCid: data.hostCid, hostLocal: data.hostLocal, send, broadcast, timers, now, seed, stat });
     r.order = [...data.order];
     r.members = new Map(data.members.map(([c, m]) => [c, { ...m }]));
     r.settings = { ...DEFAULT_SETTINGS, ...data.settings };
     r.scores = { ...data.scores };
     r.seats = [...data.seats];
     r.gamesPlayed = data.gamesPlayed;
+    r.startedAt = data.startedAt ?? null;
     r.lockUntil = data.lockUntil;
     r.turnDeadline = data.turnDeadline;
     r.game = data.game ? structuredClone(data.game) : null;

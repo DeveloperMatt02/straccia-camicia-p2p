@@ -81,7 +81,7 @@ await test('crea una stanza, un altro entra; codice sbagliato: stanza non trovat
   const p3 = net.joinRoom({ code: 'ZZZZ', name: 'Ugo', onMessage: () => {}, WS: FakeWS, timers: clock.timers, now: clock.now, loc });
   const r3 = p3.catch(e => e);
   await clock.advance(50);
-  assert.equal((await r3).code, 'peer-unavailable');
+  assert.equal((await r3).code, 'notfound');
 });
 
 await test('linea caduta: avviso, ricollegamento da solo, stesso posto', async () => {

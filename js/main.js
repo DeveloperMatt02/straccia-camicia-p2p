@@ -311,7 +311,7 @@ function onState(m) {
 
   if (current() !== 'game') { show('game'); }
   const isNewGame = m.events.some(e => e.type === 'deal');
-  if (isNewGame) { $('#overlay-end').hidden = true; clearTimeout(endTimer); seenAt = { [key]: performance.now() }; }
+  if (isNewGame) { $('#overlay-end').hidden = true; clearTimeout(endTimer); seenAt = { [key]: performance.now() }; lastSlap = { key: '', at: 0 }; }
 
   // La presa: le carte vanno verso chi prende (prima di ridisegnare il mazzetto).
   const col = m.events.find(e => e.type === 'collect');
@@ -669,19 +669,47 @@ function doPlay() {
   session.send({ t: 'play' });
 }
 
+// Schiaffo: dal pulsante, dal tasto B o toccando il tavolo. Il riflesso si misura qui,
+// dal momento in cui la carta è comparsa sullo schermo (seenAt), non all'arrivo sul server.
+// Restituisce true se lo schiaffo è partito.
+let lastSlap = { key: '', at: 0 };
 function doSlap() {
-  if (!game || !session) return;
+  if (!game || !session) return false;
   unlock();
   const v = game.view;
-  if (!v.rules.slap || myIndex < 0 || v.phase !== 'playing' || v.players[myIndex].out) return;
+  if (!v.rules.slap || myIndex < 0 || v.phase !== 'playing' || v.players[myIndex].out) return false;
   const key = `${v.round}:${v.pile.length}`;
-  const rt = performance.now() - (seenAt[key] ?? performance.now());
+  const t0 = performance.now();
+  // Due tocchi sullo stesso mazzetto (dito che rimbalza, pulsante + tavolo): ne conta uno.
+  if (lastSlap.key === key && t0 - lastSlap.at < 1500) return false;
+  lastSlap = { key, at: t0 };
+  const rt = t0 - (seenAt[key] ?? t0);
   session.send({ t: 'slap', round: v.round, len: v.pile.length, rt });
   const b = $('#btn-slap'); b.classList.remove('hot'); void b.offsetWidth; b.classList.add('hot');
+  return true;
+}
+
+// Segno del colpo dove si è toccato il tavolo.
+function slapMark(e) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const box = $('#table').getBoundingClientRect();
+  const el = document.createElement('span');
+  el.className = 'tap-slap';
+  el.style.left = `${e.clientX - box.left}px`; el.style.top = `${e.clientY - box.top}px`;
+  el.addEventListener('animationend', () => el.remove());
+  $('#table').appendChild(el);
 }
 
 $('#my-deck').addEventListener('click', doPlay);
 $('#btn-slap').addEventListener('pointerdown', e => { e.preventDefault(); doSlap(); });
+// Battere sul tavolo: il mazzetto centrale, il panno, gli avversari. Resta fuori la tua
+// fila in basso (#me: il tuo mazzetto gira la carta, gli altri pulsanti fanno altro).
+// pointerdown parte appena il dito tocca, senza aspettare che si alzi come il click.
+$('#table').addEventListener('pointerdown', e => {
+  if (!e.isPrimary || e.button > 0) return;
+  if (e.target.closest('#me, button, a, input, .bubble')) return;
+  if (doSlap()) { e.preventDefault(); slapMark(e); }
+});
 $('#btn-slap').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); doSlap(); } });
 document.addEventListener('keydown', e => {
   if (current() !== 'game' || !$('#sheet').hidden || e.repeat) return;

@@ -1,0 +1,5 @@
+# Orca: cartelle ignorate da git condivise (symlink) con ogni nuovo worktree,
+# così non serve reinstallare le dipendenze a ogni task.
+worktree:
+  sharedDirectories:
+    - node_modules

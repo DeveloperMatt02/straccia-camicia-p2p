@@ -31,3 +31,11 @@ android/*.iml
 android/app/*.iml
 android/local.properties
 android/captures/
+
+# Pipeline agenti
+.task/
+.claude/settings.local.json
+.claude/skills/impeccable/
+
+# Segreti locali di wrangler dev (ADMIN_TOKEN di prova)
+.dev.vars*

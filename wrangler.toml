@@ -14,7 +14,17 @@ binding = "ASSETS"
 name = "ROOMS"
 class_name = "RoomDO"
 
+# Statistiche anonime per la dashboard /admin: un solo contatore per tutto il mondo.
+# Il token admin è un segreto: npx wrangler secret put ADMIN_TOKEN (mai qui).
+[[durable_objects.bindings]]
+name = "STATS"
+class_name = "StatsDO"
+
 # Il piano gratuito richiede i Durable Objects con archivio SQLite.
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RoomDO"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["StatsDO"]

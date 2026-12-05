@@ -1,38 +1,29 @@
-# Multi-Agent Workflow Pipeline (Orca + Gemini Flash + Claude Code)
+# Pipeline Orca — parallela, a basso costo di token
 
-## Stage 1: Scouting & Analysis (Gemini Flash)
-- **Goal:** Explore codebase, pinpoint targets, and generate an actionable `plan.md`.
-- **Constraint:** Strictly read-only; never modify production source code.
-- **Prompt:**
-  "Act as Scout. Analyze the codebase to implement/fix: [TASK].
-   Identify:
-   1. Target files and exact line ranges.
-   2. Required dependencies or configuration updates (if any).
-   3. Proposed logic, edge cases, and architectural caveats.
-   4. Exact verification commands (e.g. npm test, npm run build, npm run cap:sync).
-   Write a concise implementation guide strictly to `plan.md` (keep it under 50 lines)."
+## Principio
+Un task = un worktree Orca = una sessione Claude Code. Dentro il task, i subagent fanno il lavoro pesante su contesti separati: nel thread principale arrivano solo riassunti brevi.
 
-## Stage 2: Handoff
-1. Ensure `plan.md` is strictly under 50 lines.
-2. Commit `plan.md` in the scout worktree or copy it into Claude's task worktree.
-3. In Claude Code's session, run `/clear` to reset the context window before loading the plan.
+## Ruoli (`.claude/agents/`)
+| Agente | Modello | Tool | Output |
+|---|---|---|---|
+| scout | haiku | Read/Grep/Glob | ≤30 righe: file:riga, rischi |
+| planner | opus | Read/Grep/Glob + Context7 | `.task/plan.md` ≤40 righe |
+| coder | sonnet | Edit/Write/Bash + Context7 | diff mirati, riepilogo ≤10 righe |
+| tester | sonnet | Bash/Edit(tests/) | esito test/build, solo errori |
+| designer | sonnet | Edit/Bash/Skill | UI via Impeccable |
 
-## Stage 3: Surgical Implementation (Claude Code)
-- **Goal:** Execute isolated modifications, validate test suite, and keep tracking up to date.
-- **Constraint:** Modify ONLY files explicitly listed in `plan.md` plus `TASKS.md` at completion. Do not run repository-wide scans.
-- **Prompt:**
-  "Read `plan.md`. Install any required dependencies first.
-   Implement the changes strictly in the specified target files.
-   Run tests and verification commands: [npm test && npm run build / npm run cap:sync].
-   Once all checks are green, update `TASKS.md` by checking off completed items.
-   Do not commit yet. Output only a summary of modified files and test results."
+## Fasi di `/task <cosa>`
+1. Leggi `STATO.md`. 2. Scout in parallelo (1 per area, max 3, in UN solo messaggio). 3. Planner scrive il piano; **mostralo e aspetta l'OK** (salta con `--auto`). 4. Coder esegue solo i file del piano. 5. Tester (e designer se c'è UI) in parallelo. 6. `/stato` aggiorna `STATO.md`. Nessun commit automatico.
 
-## Stage 4: Review, Merge & Cleanup
-1. Inspect the visual diff in Orca (verifying both code changes and `TASKS.md`).
-2. Commit changes inside the task worktree.
-3. **Merge back to main:**
-   - Via Orca UI: click 'Merge'.
-   - Via CLI: navigate to the **root** project directory (where `main` is checked out) and run:
-     `git merge <task-branch> && git push origin main`
-4. Synchronize dependencies in the root folder if new packages were introduced: `npm install`.
-5. Remove the task worktree: `git worktree remove <worktree-path>`.
+## Parallelismo tra worktree
+- Un task per worktree Orca; avvia in parallelo solo task con file disgiunti.
+- Punti caldi: `js/main.js`, `css/style.css`, `js/i18n.js`. Un solo task alla volta li modifica in profondità; per i18n aggiungi chiavi in blocco a fine sezione.
+- Gruppi indipendenti tipici: `server/` + `js/room.js` (backend) · `android/` + Capacitor · UI (`css/`, `js/main.js`) · `tests/`.
+- Merge dal task più piccolo; prima `git rebase main` nel worktree; dopo il merge `git worktree remove`.
+- Nuovo worktree: `orca.yaml` condivide `node_modules` con il checkout principale (symlink), niente reinstallazione. Cambi di dipendenze solo dal checkout principale. `scripts/orca-setup.sh` resta come ripiego manuale.
+
+## Verifica
+`npm test` (5 suite Node, 65 test) e `npm run build` sempre; l'e2e a tre telefoni (`npm run test:e2e`, comandi in `STATO.md`) quando cambiano rete, stanza, server o il tavolo.
+
+## Regola dei costi
+Scout/test su modello piccolo; opus solo per il piano; `/clear` tra un task e l'altro; mai ricaricare file già riassunti; piani e riepiloghi con limite di righe.
